@@ -45,14 +45,14 @@ export default function Footer() {
   }, []);
 
   return (
-    <footer className="relative mt-auto bg-ink text-slate-400 border-t-4 border-brand-400">
-      <div className="container-page pt-16 pb-8">
+    <footer className="relative mt-auto border-t border-line bg-surface text-muted">
+      <div className="container-page pt-12 pb-8">
 
-        <div className="grid gap-10 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
+        <div className="grid gap-10 sm:grid-cols-3 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
           {/* Brand */}
-          <div>
+          <div className="sm:col-span-3 lg:col-span-1">
             <Image
-              src="/mytix-logo-white.png"
+              src="/mytix-logo.png"
               alt="Mytix"
               width={140}
               height={45}
@@ -74,7 +74,7 @@ export default function Footer() {
                       rel="noopener noreferrer"
                       aria-label={item.name}
                       title={item.name}
-                      className="flex h-9 w-9 items-center justify-center rounded-full bg-white/5 text-sm font-bold text-slate-300 ring-1 ring-inset ring-white/10 transition hover:bg-brand-400 hover:text-ink hover:ring-brand-400"
+                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-white text-sm font-bold text-ink transition hover:border-brand-400 hover:bg-brand-400"
                     >
                       {initial}
                     </a>
@@ -113,7 +113,7 @@ export default function Footer() {
           />
         </div>
 
-        <div className="mt-14 flex flex-col gap-3 border-t border-white/10 pt-6 text-xs text-slate-500 sm:flex-row sm:items-start sm:justify-between">
+        <div className="mt-10 flex flex-col gap-3 border-t border-line pt-6 text-xs text-faint sm:flex-row sm:items-start sm:justify-between">
           <p className="shrink-0">© {new Date().getFullYear()} Mytix. All rights reserved. Prices in AUD incl. GST.</p>
           <p className="max-w-xl sm:text-right">
             Event images and content are the property of their respective owners and are used to promote the events listed.
@@ -127,11 +127,11 @@ export default function Footer() {
 function FooterColumn({ title, links }: { title: string; links: { href: string; label: string }[] }) {
   return (
     <div>
-      <h3 className="mb-4 font-sans text-xs font-semibold uppercase tracking-[0.14em] text-brand-400">{title}</h3>
+      <h3 className="t-label mb-4 text-ink">{title}</h3>
       <ul className="space-y-2.5 text-sm">
         {links.map((link) => (
           <li key={link.href}>
-            <Link href={link.href} className="transition-colors hover:text-brand-400">
+            <Link href={link.href} className="font-medium transition-colors hover:text-ink">
               {link.label}
             </Link>
           </li>

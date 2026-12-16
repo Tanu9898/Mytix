@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Search, ChevronDown, MapPin, User, LogOut, Ticket, ShoppingCart, X, Check, Globe, Receipt, Menu, Compass } from 'lucide-react';
+import { Search, ChevronDown, MapPin, User, LogOut, Ticket, ShoppingCart, X, Check, Globe, Receipt, Menu, Compass, Info, MessageCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -149,7 +149,7 @@ export default function Navbar() {
 
   return (
     <>
-      <nav className="sticky top-0 z-50 border-b border-slate-200/70 bg-white/90 text-slate-800 backdrop-blur-md">
+      <nav className="sticky top-0 z-50 border-b border-line bg-white/95 text-ink backdrop-blur-md">
         <div className="container-page flex h-16 items-center justify-between gap-2 sm:gap-4 md:gap-6">
           <div className="flex items-center gap-3 sm:gap-6">
             <Link href="/" className="flex items-center shrink-0 py-1">
@@ -163,9 +163,6 @@ export default function Navbar() {
               />
             </Link>
             
-            <Link href="/events" className={`hidden lg:block text-sm font-semibold transition-colors ${pathname?.startsWith('/events') ? 'text-ink underline decoration-brand-400 decoration-2 underline-offset-[6px]' : 'text-slate-500 hover:text-ink'}`}>
-              Explore Events
-            </Link>
             
             {/* Desktop Location Dropdown */}
             <div className="relative" ref={locationRef}>
@@ -175,10 +172,10 @@ export default function Navbar() {
                   setIsUserMenuOpen(false);
                 }}
                 type="button"
-                className={`hidden md:flex h-10 items-center gap-1.5 cursor-pointer px-3.5 rounded-full transition-colors border text-sm font-semibold ${
+                className={`hidden md:flex h-9 items-center gap-2 cursor-pointer px-3 rounded-lg transition-colors border text-sm font-medium ${
                   isLocationOpen
-                    ? 'bg-brand-50 text-ink border-brand-300'
-                    : 'text-slate-700 hover:text-ink bg-white hover:border-brand-300 hover:bg-brand-50 border-slate-200'
+                    ? 'bg-brand-50 text-ink border-brand-400'
+                    : 'text-ink bg-white hover:border-line-strong border-line'
                 }`}
               >
                 <MapPin className="w-4 h-4 text-brand-600 shrink-0" />
@@ -194,7 +191,7 @@ export default function Navbar() {
                   role="listbox"
                   aria-label="Choose location"
                   onKeyDown={(e) => { if (e.key === 'Escape') setIsLocationOpen(false); }}
-                  className="absolute top-full left-0 mt-2 w-72 bg-white rounded-2xl shadow-pop border border-slate-200 z-50 overflow-hidden"
+                  className="absolute top-full left-0 mt-2 w-72 bg-white rounded-xl shadow-md border border-line z-50 overflow-hidden"
                 >
                   {/* Header + search */}
                   <div className="px-3 pt-3 pb-2.5 border-b border-slate-100">
@@ -281,9 +278,31 @@ export default function Navbar() {
             </div>
           </div>
 
+          {/* Desktop links */}
+          <div className="hidden items-center gap-1 lg:flex">
+            {[
+              { href: '/events', label: 'Events' },
+              { href: '/about', label: 'About' },
+              { href: '/contact', label: 'Contact' },
+            ].map((l) => {
+              const active = pathname === l.href || pathname?.startsWith(`${l.href}/`);
+              return (
+                <Link
+                  key={l.href}
+                  href={l.href}
+                  className={`inline-flex h-9 items-center rounded-lg px-3 text-sm font-medium transition-colors ${
+                    active ? 'bg-brand-50 text-ink font-semibold ring-1 ring-inset ring-brand-200' : 'text-muted hover:bg-surface hover:text-ink'
+                  }`}
+                >
+                  {l.label}
+                </Link>
+              );
+            })}
+          </div>
+
         {/* Desktop Search */}
         <div className="flex-1 max-w-2xl hidden md:block relative">
-          <div className={`flex h-10 items-center w-full rounded-full px-4 border transition-colors duration-200 ${isSearchOpen ? 'bg-white border-brand-400 ring-4 ring-brand-400/25' : 'bg-slate-100 border-transparent hover:bg-brand-50 hover:border-brand-200'}`}>
+          <div className={`flex h-10 items-center w-full rounded-lg px-3 border transition-colors duration-200 ${isSearchOpen ? 'bg-white border-brand-400 ring-2 ring-brand-400/25' : 'bg-surface-2 border-transparent hover:border-line-strong'}`}>
             <Search className={`w-4 h-4 mr-2.5 shrink-0 ${isSearchOpen ? 'text-brand-600' : 'text-slate-400'}`} />
             <input 
               type="text" 
@@ -316,7 +335,7 @@ export default function Navbar() {
           {/* Desktop Live Search Dropdown */}
           {isSearchOpen && searchResults && (
             <div 
-              className="absolute top-full mt-2 w-full bg-white rounded-2xl shadow-pop border border-slate-200 overflow-hidden z-50"
+              className="absolute top-full mt-2 w-full bg-white rounded-xl shadow-md border border-line overflow-hidden z-50"
               onMouseDown={(e) => e.preventDefault()}
             >
               <div className="max-h-[60vh] overflow-y-auto p-2">
@@ -327,9 +346,9 @@ export default function Navbar() {
                         key={`${item.id || item.slug}`} 
                         href={item.title ? `/events/${item.slug}` : `/events?search=${encodeURIComponent(item.name || '')}`} 
                         onClick={() => setIsSearchOpen(false)}
-                        className="flex items-center gap-4 p-3 hover:bg-slate-50 rounded-xl transition-colors group"
+                        className="flex items-center gap-3 p-2 hover:bg-surface rounded-lg transition-colors group"
                       >
-                        <div className="w-12 h-12 bg-slate-100 rounded-lg shrink-0 relative overflow-hidden shadow-xs border border-slate-200">
+                        <div className="h-12 w-9 bg-surface-2 rounded-md shrink-0 relative overflow-hidden border border-line">
                           {(item.posterPath || item.imagePath) && (
                             <Image 
                               src={(item.posterPath || item.imagePath).startsWith('http') ? (item.posterPath || item.imagePath) : `${BACKEND_HOST}${(item.posterPath || item.imagePath)}`} 
@@ -340,8 +359,8 @@ export default function Navbar() {
                           )}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="text-base text-ink font-semibold truncate group-hover:text-brand-700 transition-colors">{item.title || item.name}</div>
-                          <div className="text-sm text-slate-500 truncate">
+                          <div className="text-sm text-ink font-semibold truncate group-hover:text-brand-700 transition-colors">{item.title || item.name}</div>
+                          <div className="text-xs text-muted truncate">
                             {item.title ? (
                               <>{item.venue?.city || 'Location'} · from ${((item.ticketTypes?.[0]?.priceCents || 49900) / 100).toFixed(0)}</>
                             ) : (
@@ -380,7 +399,7 @@ export default function Navbar() {
               setIsMobileMenuOpen(false);
             }}
             aria-label="Toggle search"
-            className="md:hidden flex items-center justify-center w-10 h-10 rounded-full hover:bg-slate-100 text-slate-700 transition-colors"
+            className="md:hidden flex items-center justify-center w-9 h-9 rounded-lg border border-line hover:bg-surface text-ink transition-colors"
           >
             {isMobileSearchOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
           </button>
@@ -393,7 +412,7 @@ export default function Navbar() {
                 setIsMobileMenuOpen(false);
               }}
               type="button"
-              className="flex h-9 items-center gap-1 text-xs font-semibold bg-white hover:border-slate-300 text-slate-800 px-3 rounded-full border border-slate-200 transition-colors cursor-pointer"
+              className="flex h-9 items-center gap-1 text-xs font-semibold bg-white hover:border-line-strong text-ink px-3 rounded-lg border border-line transition-colors cursor-pointer"
             >
               <MapPin className="w-3.5 h-3.5 text-brand-600 shrink-0" />
               <span className="truncate max-w-16">
@@ -403,7 +422,7 @@ export default function Navbar() {
             </button>
 
             {isLocationOpen && (
-              <div className="absolute top-full right-0 mt-2 w-64 bg-white rounded-2xl shadow-pop border border-slate-200 z-50 overflow-hidden">
+              <div className="absolute top-full right-0 mt-2 w-64 bg-white rounded-xl shadow-md border border-line z-50 overflow-hidden">
                 <p className="px-4 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                   Choose location
                 </p>
@@ -438,7 +457,7 @@ export default function Navbar() {
             <Link 
               href={`/checkout?holdId=${activeHolds[0].holdId}`}
               aria-label={`Continue checkout (${activeHolds.length} held)`}
-              className="relative flex items-center justify-center w-10 h-10 rounded-full bg-slate-100 text-ink hover:bg-slate-200 transition-colors"
+              className="relative flex items-center justify-center w-9 h-9 rounded-lg border border-line bg-white text-ink hover:bg-surface transition-colors"
             >
               <ShoppingCart className="w-4 h-4 sm:w-5 sm:h-5" />
               <span className="absolute -top-1 -right-1 flex h-4 w-4 sm:h-5 sm:w-5 items-center justify-center rounded-full bg-brand-400 text-[9px] sm:text-[10px] font-bold text-ink border-2 border-white">
@@ -455,9 +474,9 @@ export default function Navbar() {
                 onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
                 aria-expanded={isUserMenuOpen}
                 aria-haspopup="menu"
-                className="flex h-10 items-center gap-2 pl-1 pr-3 rounded-full font-semibold text-sm cursor-pointer border border-slate-200 hover:border-slate-300 bg-white text-ink transition-colors"
+                className="flex h-9 items-center gap-2 pl-1 pr-3 rounded-lg font-semibold text-sm cursor-pointer border border-line hover:border-line-strong bg-white text-ink transition-colors"
               >
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-400 text-xs font-bold text-ink">
+                <span className="flex h-7 w-7 items-center justify-center rounded-md bg-brand-400 text-xs font-bold text-ink">
                   {user.name.charAt(0).toUpperCase()}
                 </span>
                 {user.name.split(' ')[0]}
@@ -465,7 +484,7 @@ export default function Navbar() {
               </button>
               {isUserMenuOpen && (
                 <div role="menu"
-                  className="absolute right-0 mt-2 w-64 bg-white rounded-2xl shadow-pop border border-slate-200 overflow-hidden z-50 origin-top-right">
+                  className="absolute right-0 mt-2 w-64 bg-white rounded-xl shadow-md border border-line overflow-hidden z-50 origin-top-right">
                   <div className="px-4 py-4 border-b border-slate-50 bg-slate-50/50">
                     <p className="text-sm font-bold text-ink truncate">{user.name}</p>
                     {user.email && <p className="text-xs text-slate-500 truncate mt-0.5">{user.email}</p>}
@@ -474,7 +493,7 @@ export default function Navbar() {
                     <Link 
                       href="/profile"
                       onClick={() => setIsUserMenuOpen(false)}
-                      className="flex items-center gap-3 w-full text-left px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-brand-50 rounded-xl transition-colors cursor-pointer"
+                      className="flex items-center gap-3 w-full text-left px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-brand-50 rounded-lg transition-colors cursor-pointer"
                     >
                       <User className="w-4 h-4 text-slate-400 shrink-0" />
                       My Profile
@@ -482,7 +501,7 @@ export default function Navbar() {
                     <Link 
                       href="/tickets"
                       onClick={() => setIsUserMenuOpen(false)}
-                      className="flex items-center gap-3 w-full text-left px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-brand-50 rounded-xl transition-colors cursor-pointer"
+                      className="flex items-center gap-3 w-full text-left px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-brand-50 rounded-lg transition-colors cursor-pointer"
                     >
                       <Ticket className="w-4 h-4 text-slate-400 shrink-0" />
                       My Tickets
@@ -490,7 +509,7 @@ export default function Navbar() {
                     <Link 
                       href="/orders"
                       onClick={() => setIsUserMenuOpen(false)}
-                      className="flex items-center gap-3 w-full text-left px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-brand-50 rounded-xl transition-colors cursor-pointer"
+                      className="flex items-center gap-3 w-full text-left px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-brand-50 rounded-lg transition-colors cursor-pointer"
                     >
                       <Receipt className="w-4 h-4 text-slate-400 shrink-0" />
                       My Orders & Invoices
@@ -504,7 +523,7 @@ export default function Navbar() {
                         toast.success('Logged out successfully');
                         router.push('/');
                       }}
-                      className="flex items-center gap-3 w-full text-left px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 rounded-xl transition-colors cursor-pointer"
+                      className="flex items-center gap-3 w-full text-left px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
                     >
                       <LogOut className="w-4 h-4 shrink-0" />
                       Log out
@@ -514,7 +533,7 @@ export default function Navbar() {
               )}
             </div>
           ) : (
-            <Link href="/auth" className="hidden md:inline-flex h-10 items-center bg-brand-400 text-ink text-sm font-semibold px-5 rounded-full hover:bg-brand-300 shadow-sm shadow-brand-400/30 transition-colors">
+            <Link href="/auth" className="hidden md:inline-flex h-9 items-center bg-brand-400 text-ink text-sm font-semibold px-4 rounded-lg hover:bg-brand-300 shadow-sm shadow-brand-400/30 transition-colors">
               Sign in
             </Link>
           )}
@@ -529,7 +548,7 @@ export default function Navbar() {
             }}
             aria-label="Open navigation menu"
             aria-expanded={isMobileMenuOpen}
-            className="md:hidden flex items-center justify-center w-10 h-10 rounded-full hover:bg-slate-100 text-ink transition-colors"
+            className="md:hidden flex items-center justify-center w-9 h-9 rounded-lg border border-line hover:bg-surface text-ink transition-colors"
           >
             {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -539,7 +558,7 @@ export default function Navbar() {
       {/* Expandable Mobile Search Bar */}
       {isMobileSearchOpen && (
         <div className="md:hidden px-4 pt-2 pb-3 border-t border-slate-100 bg-white">
-          <div className="flex h-11 items-center bg-slate-100 rounded-full px-4">
+          <div className="flex h-11 items-center bg-surface-2 rounded-lg px-3">
             <Search className="w-4 h-4 text-slate-400 mr-2 shrink-0" />
             <input
               type="text"
@@ -621,9 +640,9 @@ export default function Navbar() {
           <div className="bg-white border-b border-slate-200 p-4 space-y-4 shadow-xl max-h-[85vh] overflow-y-auto">
             {/* User Details / Auth Card */}
             {user ? (
-              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+              <div className="p-3.5 rounded-xl bg-surface border border-line flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-brand-400 text-ink font-bold flex items-center justify-center text-sm">
+                  <div className="w-10 h-10 rounded-lg bg-brand-400 text-ink font-bold flex items-center justify-center text-sm">
                     {user.name.charAt(0).toUpperCase()}
                   </div>
                   <div className="min-w-0">
@@ -633,7 +652,7 @@ export default function Navbar() {
                 </div>
               </div>
             ) : (
-              <div className="p-4 rounded-2xl bg-brand-400 text-ink flex items-center justify-between">
+              <div className="p-4 rounded-xl bg-brand-400 text-ink flex items-center justify-between">
                 <div>
                   <p className="text-sm font-black">Welcome to Mytix</p>
                   <p className="text-xs font-medium text-slate-800">Sign in to book tickets & save seats</p>
@@ -641,7 +660,7 @@ export default function Navbar() {
                 <Link
                   href="/auth"
                   onClick={() => setIsMobileMenuOpen(false)}
-                  className="px-4 py-2 bg-ink text-white rounded-full text-xs font-semibold"
+                  className="px-4 py-2 bg-ink text-white rounded-lg text-xs font-semibold"
                 >
                   Sign In
                 </Link>
@@ -653,10 +672,27 @@ export default function Navbar() {
               <Link
                 href="/events"
                 onClick={() => setIsMobileMenuOpen(false)}
-                className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-slate-800 hover:bg-slate-100 transition-colors"
+                className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-ink hover:bg-surface transition-colors"
               >
                 <Compass className="w-4 h-4 text-slate-400" />
-                Explore Events
+                Events
+              </Link>
+
+              <Link
+                href="/about"
+                onClick={() => setIsMobileMenuOpen(false)}
+                className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-ink hover:bg-surface transition-colors"
+              >
+                <Info className="w-4 h-4 text-slate-400" />
+                About Mytix
+              </Link>
+              <Link
+                href="/contact"
+                onClick={() => setIsMobileMenuOpen(false)}
+                className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-ink hover:bg-surface transition-colors"
+              >
+                <MessageCircle className="w-4 h-4 text-slate-400" />
+                Contact
               </Link>
 
               {user && (
@@ -664,7 +700,7 @@ export default function Navbar() {
                   <Link
                     href="/profile"
                     onClick={() => setIsMobileMenuOpen(false)}
-                    className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-slate-800 hover:bg-slate-100 transition-colors"
+                    className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-ink hover:bg-surface transition-colors"
                   >
                     <User className="w-4 h-4 text-slate-400" />
                     My Profile
@@ -673,7 +709,7 @@ export default function Navbar() {
                   <Link
                     href="/tickets"
                     onClick={() => setIsMobileMenuOpen(false)}
-                    className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-slate-800 hover:bg-slate-100 transition-colors"
+                    className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-ink hover:bg-surface transition-colors"
                   >
                     <Ticket className="w-4 h-4 text-slate-400" />
                     My Tickets & QR Codes
@@ -682,7 +718,7 @@ export default function Navbar() {
                   <Link
                     href="/orders"
                     onClick={() => setIsMobileMenuOpen(false)}
-                    className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-slate-800 hover:bg-slate-100 transition-colors"
+                    className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-ink hover:bg-surface transition-colors"
                   >
                     <Receipt className="w-4 h-4 text-slate-400" />
                     My Orders & Invoices
@@ -702,7 +738,7 @@ export default function Navbar() {
                     toast.success('Logged out successfully');
                     router.push('/');
                   }}
-                  className="flex items-center gap-3 w-full px-3 py-2.5 text-sm font-bold text-red-600 hover:bg-red-50 rounded-xl transition-colors cursor-pointer"
+                  className="flex items-center gap-3 w-full px-3 py-2.5 text-sm font-bold text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
                 >
                   <LogOut className="w-4 h-4" />
                   Sign Out

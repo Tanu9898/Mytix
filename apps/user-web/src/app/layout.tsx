@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Inter, Plus_Jakarta_Sans } from "next/font/google";
+import { Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { Suspense } from "react";
 import { Toaster } from 'sonner';
@@ -7,15 +7,10 @@ import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import LocationModal from '@/components/LocationModal';
 
-const inter = Inter({
-  variable: "--font-inter",
-  subsets: ["latin"],
-});
-
 const jakarta = Plus_Jakarta_Sans({
   variable: "--font-jakarta",
   subsets: ["latin"],
-  weight: ["600", "700", "800"],
+  weight: ["400", "500", "600", "700", "800"],
 });
 
 export const metadata: Metadata = {
@@ -30,7 +25,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en-AU"
-      className={`${inter.variable} ${jakarta.variable} h-full antialiased`}
+      className={`${jakarta.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col" suppressHydrationWarning>
@@ -46,8 +41,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           position="top-center" 
           duration={2500}
           toastOptions={{
-            className: 'bg-white text-gray-900 border-gray-100 shadow-xl',
-            style: { background: '#fff', color: '#111827', border: '1px solid #f3f4f6' }
+            className: 'bg-white text-ink border-line shadow-xl',
+            style: { background: '#fff', color: '#0e1525', border: '1px solid #e2e8f0' }
           }} 
         />
       </body>

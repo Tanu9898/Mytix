@@ -1,8 +1,19 @@
 @import "tailwindcss";
 
+/*
+ * Design tokens. Everything on the site draws from this block:
+ *  - one font family (Plus Jakarta Sans), weights 400/500/600/700/800
+ *  - Tailwind's 4pt spacing scale
+ *  - three radii: md (tags), lg (buttons/inputs/chips), xl–2xl (cards/panels)
+ *  - three shadows: xs (resting), md (hover/dropdown), xl (modal)
+ *  - one accent — Mytix yellow — plus three status colours
+ *
+ * Yellow is a light colour: filled yellow surfaces always carry `text-ink`, and yellow
+ * *text* on white uses brand-700 so it stays readable.
+ */
 @theme {
-  --font-sans: var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-display: var(--font-jakarta), var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Mytix brand yellow — matches the mobile app and logo */
@@ -16,81 +27,208 @@
   --color-brand-700: #9a6c00;
   --color-brand-800: #714f04;
 
-  /* Primary ink for text, dark surfaces and primary buttons */
+  /* Text */
   --color-ink: #0e1525;
   --color-ink-soft: #1c2436;
+  --color-muted: #475569;
+  --color-faint: #64748b;
 
+  /* Surfaces */
+  --color-surface: #f8fafc;
+  --color-surface-2: #f1f5f9;
+  --color-line: #e2e8f0;
+  --color-line-strong: #cbd5e1;
+
+  /* Status */
+  --color-success: #047857;
+  --color-success-light: #ecfdf5;
+  --color-danger: #be123c;
+  --color-danger-light: #fff1f2;
+  --color-warning: #b45309;
+  --color-warning-light: #fffbeb;
+
+  --shadow-xs: 0 1px 2px rgb(14 21 37 / 0.05);
+  --shadow-md: 0 6px 20px -6px rgb(14 21 37 / 0.12);
+  --shadow-xl: 0 24px 48px -12px rgb(14 21 37 / 0.25);
   --shadow-card: 0 1px 2px rgb(14 21 37 / 0.04), 0 8px 24px -12px rgb(14 21 37 / 0.12);
   --shadow-pop: 0 2px 4px rgb(14 21 37 / 0.04), 0 24px 48px -16px rgb(14 21 37 / 0.24);
-}
 
-:root {
-  --background: #ffffff;
-  --foreground: #1e293b;
-}
-
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @layer base {
-  h1, h2, h3 {
+  * {
+    border-color: var(--color-line);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: #ffffff;
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 0.9375rem;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4 {
     font-family: var(--font-display);
     letter-spacing: -0.02em;
     color: var(--color-ink);
-  }
-
-  :focus-visible {
-    outline: 2px solid var(--color-ink);
-    outline-offset: 2px;
+    text-wrap: balance;
   }
 
   ::selection {
     background: var(--color-brand-200);
     color: var(--color-ink);
   }
+
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: var(--color-surface); }
+  ::-webkit-scrollbar-thumb { background: var(--color-line-strong); border-radius: 8px; }
+
+  :focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 2px;
+  }
+
+  input, select, textarea, button {
+    font: inherit;
+  }
+}
+
+/* Type ramp — the only heading sizes used on the site. */
+@utility t-display {
+  font-size: clamp(2.25rem, 5vw, 3.75rem);
+  line-height: 1.05;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+@utility t-h1 {
+  font-size: clamp(2rem, 4vw, 3rem);
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
+@utility t-h2 {
+  font-size: clamp(1.5rem, 2.6vw, 2rem);
+  line-height: 1.2;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+@utility t-h3 {
+  font-size: 1.125rem;
+  line-height: 1.4;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+@utility t-lede {
+  font-size: 1.125rem;
+  line-height: 1.6;
+  color: var(--color-muted);
+}
+@utility t-label {
+  font-size: 0.75rem;
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 /* Shared page container: one max width and gutter across the app */
 @utility container-page {
   width: 100%;
-  max-width: 80rem;
+  max-width: 1400px;
   margin-inline: auto;
   padding-inline: 1rem;
 
   @media (width >= 40rem) {
-    padding-inline: 1.5rem;
-  }
-  @media (width >= 64rem) {
     padding-inline: 2rem;
   }
 }
+@utility section {
+  padding-top: 4rem;
+  @media (width >= 64rem) { padding-top: 5rem; }
+}
 
-@layer utilities {
-  .hide-scrollbar {
-    -ms-overflow-style: none;  /* IE and Edge */
-    scrollbar-width: none;  /* Firefox */
+/* Cards share one hover: 2px lift, stronger border, md shadow. */
+@utility card {
+  background: #ffffff;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-xs);
+}
+@utility card-hover {
+  transition: transform 200ms var(--ease-out), box-shadow 200ms var(--ease-out), border-color 200ms var(--ease-out);
+  &:hover {
+    transform: translateY(-2px);
+    border-color: var(--color-brand-300);
+    box-shadow: var(--shadow-md);
   }
-  .hide-scrollbar::-webkit-scrollbar {
-    display: none;
-  }
+}
+
+@utility hide-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
+/* Image skeleton: shimmer until content arrives. */
+@utility skeleton {
+  background: linear-gradient(90deg, var(--color-surface-2) 25%, var(--color-surface) 50%, var(--color-surface-2) 75%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s linear infinite;
+}
+@keyframes skeleton-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
 }
 
 @layer utilities {
   .animate-shimmer {
     animation: shimmer 2s infinite;
   }
+
+  /* Section fade-up on first scroll into view (see <Reveal>). */
+  .reveal {
+    opacity: 0;
+    transform: translateY(12px);
+    transition: opacity 400ms var(--ease-out), transform 400ms var(--ease-out);
+  }
+  .reveal[data-shown="true"] {
+    opacity: 1;
+    transform: none;
+  }
+
+  /* Hero poster marquee */
+  .animate-marquee-left { animation: marquee-left var(--speed) linear infinite; }
+  .animate-marquee-right { animation: marquee-right var(--speed) linear infinite; }
 }
 
 @keyframes shimmer {
-  0% {
-    transform: translateX(-100%);
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+@keyframes marquee-left {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-50%, 0, 0); }
+}
+@keyframes marquee-right {
+  from { transform: translate3d(-50%, 0, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
   }
-  100% {
-    transform: translateX(100%);
-  }
+  .reveal { opacity: 1; transform: none; }
 }
