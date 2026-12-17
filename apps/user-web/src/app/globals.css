@@ -215,6 +215,11 @@
   0% { transform: translateX(-100%); }
   100% { transform: translateX(100%); }
 }
+/* Banner carousel: autoplay progress in the active dot */
+@keyframes banner-progress {
+  from { width: 0%; }
+  to { width: 100%; }
+}
 @keyframes marquee-left {
   from { transform: translate3d(0, 0, 0); }
   to { transform: translate3d(-50%, 0, 0); }
