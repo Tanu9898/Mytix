@@ -357,100 +357,6 @@ export default function Home() {
     <div className="relative min-h-screen bg-white pb-24">
       <Hero events={allTrending} categories={categoryCounts.filter((c) => c.count > 0).map((c) => c.name)} />
 
-      {/* Admin-managed promo banners (centre mode with peeking neighbours) */}
-      {(loading || banners.length > 0) && (
-        <section aria-label="Featured banners" className="relative mt-10 h-44 w-full overflow-hidden sm:mt-14 sm:h-60 md:h-76 lg:h-85 xl:h-95">
-          {loading ? (
-            <BannerSkeleton />
-          ) : (
-            <div className="relative h-full w-full">
-              {displayBanners.map((slide, index) => {
-                const total = displayBanners.length;
-                const diff = index - (currentSlide % total);
-                let offset = diff % total;
-                if (offset < -Math.floor(total / 2)) offset += total;
-                if (offset > Math.floor(total / 2)) offset -= total;
-
-                const isVisible = Math.abs(offset) <= 1;
-                const transformStyle = offset === 0
-                  ? 'translateX(-50%)'
-                  : offset === 1
-                    ? 'translateX(calc(50% + 14px))'
-                    : offset === -1
-                      ? 'translateX(calc(-150% - 14px))'
-                      : `translateX(calc(-50% + ${offset * 100}%))`;
-
-                const img = (
-                  <Image
-                    src={slide.imageUrl || '/banner/placeholder.avif'}
-                    alt={slide.title || 'Banner'}
-                    fill
-                    priority={index === 0 || index === 1}
-                    className="object-cover"
-                  />
-                );
-
-                return (
-                  <div
-                    key={`${slide.id}-${index}`}
-                    onClick={() => {
-                      if (offset === -1) prevSlide();
-                      if (offset === 1) nextSlide();
-                    }}
-                    className="absolute left-1/2 top-0 h-full w-[84%] max-w-300 cursor-pointer transition-all duration-500 ease-out sm:w-[80%] md:w-[78%] lg:w-[76%]"
-                    style={{
-                      transform: transformStyle,
-                      zIndex: offset === 0 ? 20 : 10,
-                      opacity: isVisible ? 1 : 0,
-                      pointerEvents: isVisible ? 'auto' : 'none',
-                    }}
-                  >
-                    <div className="relative h-full w-full overflow-hidden rounded-2xl border border-line bg-surface-2 md:rounded-3xl">
-                      {slide.targetUrl && offset === 0 ? (
-                        <Link href={slide.targetUrl} className="relative block h-full w-full">{img}</Link>
-                      ) : (
-                        img
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-
-              <button
-                onClick={prevSlide}
-                aria-label="Previous banner"
-                className="absolute left-3 top-1/2 z-30 hidden h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg border border-line bg-white/95 text-ink shadow-md transition hover:bg-white sm:flex md:left-[9%] lg:left-[10%]"
-              >
-                <ChevronLeft className="h-5 w-5" />
-              </button>
-              <button
-                onClick={nextSlide}
-                aria-label="Next banner"
-                className="absolute right-3 top-1/2 z-30 hidden h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg border border-line bg-white/95 text-ink shadow-md transition hover:bg-white sm:flex md:right-[9%] lg:right-[10%]"
-              >
-                <ChevronRight className="h-5 w-5" />
-              </button>
-
-              <div className="absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/25 px-2 py-1.5 backdrop-blur-sm md:bottom-4">
-                {banners.map((_, index) => {
-                  const activeDot = ((currentSlide % banners.length) + banners.length) % banners.length;
-                  const isActive = index === activeDot;
-                  return (
-                    <button
-                      key={index}
-                      onClick={() => setCurrentSlide(index)}
-                      aria-label={`Go to slide ${index + 1}`}
-                      aria-current={isActive}
-                      className={`h-1.5 cursor-pointer rounded-full transition-all ${isActive ? 'w-5 bg-brand-400' : 'w-1.5 bg-white/70 hover:bg-white'}`}
-                    />
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </section>
-      )}
-
       {/* Trending events */}
       <section className="container-page section">
         <Reveal>
@@ -541,6 +447,100 @@ export default function Home() {
               </div>
             </Reveal>
           </div>
+        </section>
+      )}
+
+      {/* Admin-managed promo banners (centre mode with peeking neighbours) */}
+      {(loading || banners.length > 0) && (
+        <section aria-label="Featured banners" className="relative mt-16 h-44 w-full overflow-hidden lg:mt-20 sm:h-60 md:h-76 lg:h-85 xl:h-95">
+          {loading ? (
+            <BannerSkeleton />
+          ) : (
+            <div className="relative h-full w-full">
+              {displayBanners.map((slide, index) => {
+                const total = displayBanners.length;
+                const diff = index - (currentSlide % total);
+                let offset = diff % total;
+                if (offset < -Math.floor(total / 2)) offset += total;
+                if (offset > Math.floor(total / 2)) offset -= total;
+
+                const isVisible = Math.abs(offset) <= 1;
+                const transformStyle = offset === 0
+                  ? 'translateX(-50%)'
+                  : offset === 1
+                    ? 'translateX(calc(50% + 14px))'
+                    : offset === -1
+                      ? 'translateX(calc(-150% - 14px))'
+                      : `translateX(calc(-50% + ${offset * 100}%))`;
+
+                const img = (
+                  <Image
+                    src={slide.imageUrl || '/banner/placeholder.avif'}
+                    alt={slide.title || 'Banner'}
+                    fill
+                    priority={index === 0 || index === 1}
+                    className="object-cover"
+                  />
+                );
+
+                return (
+                  <div
+                    key={`${slide.id}-${index}`}
+                    onClick={() => {
+                      if (offset === -1) prevSlide();
+                      if (offset === 1) nextSlide();
+                    }}
+                    className="absolute left-1/2 top-0 h-full w-[84%] max-w-300 cursor-pointer transition-all duration-500 ease-out sm:w-[80%] md:w-[78%] lg:w-[76%]"
+                    style={{
+                      transform: transformStyle,
+                      zIndex: offset === 0 ? 20 : 10,
+                      opacity: isVisible ? 1 : 0,
+                      pointerEvents: isVisible ? 'auto' : 'none',
+                    }}
+                  >
+                    <div className="relative h-full w-full overflow-hidden rounded-2xl border border-line bg-surface-2 md:rounded-3xl">
+                      {slide.targetUrl && offset === 0 ? (
+                        <Link href={slide.targetUrl} className="relative block h-full w-full">{img}</Link>
+                      ) : (
+                        img
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+
+              <button
+                onClick={prevSlide}
+                aria-label="Previous banner"
+                className="absolute left-3 top-1/2 z-30 hidden h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg border border-line bg-white/95 text-ink shadow-md transition hover:bg-white sm:flex md:left-[9%] lg:left-[10%]"
+              >
+                <ChevronLeft className="h-5 w-5" />
+              </button>
+              <button
+                onClick={nextSlide}
+                aria-label="Next banner"
+                className="absolute right-3 top-1/2 z-30 hidden h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg border border-line bg-white/95 text-ink shadow-md transition hover:bg-white sm:flex md:right-[9%] lg:right-[10%]"
+              >
+                <ChevronRight className="h-5 w-5" />
+              </button>
+
+              <div className="absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/25 px-2 py-1.5 backdrop-blur-sm md:bottom-4">
+                {banners.map((_, index) => {
+                  const activeDot = ((currentSlide % banners.length) + banners.length) % banners.length;
+                  const isActive = index === activeDot;
+                  return (
+                    <button
+                      key={index}
+                      onClick={() => setCurrentSlide(index)}
+                      aria-label={`Go to slide ${index + 1}`}
+                      aria-current={isActive}
+                      className={`h-1.5 cursor-pointer rounded-full transition-all ${isActive ? 'w-5 bg-brand-400' : 'w-1.5 bg-white/70 hover:bg-white'}`}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </section>
       )}
 

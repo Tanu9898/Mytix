@@ -16,6 +16,7 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTabBarSpace } from '../../components/GlassTabBar';
 import QRCode from 'react-qr-code';
 
 import { API_BASE } from '../../constants/api';
@@ -25,6 +26,7 @@ import { fetchWithAuth, fetchFreshUserProfile } from '../../services/auth';
 export default function MyTicketsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const tabBarSpace = useTabBarSpace();
   const topInset = Math.max(
     insets.top,
     Platform.OS === 'android' ? StatusBar.currentHeight || 28 : 0
@@ -346,7 +348,7 @@ export default function MyTicketsScreen() {
         <FlatList
           data={tickets}
           keyExtractor={(item) => String(item.id)}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[styles.listContent, { paddingBottom: tabBarSpace }]}
           renderItem={renderTicketCard}
           showsVerticalScrollIndicator={false}
           refreshControl={

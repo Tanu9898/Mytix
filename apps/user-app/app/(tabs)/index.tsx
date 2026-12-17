@@ -18,6 +18,7 @@ import {
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTabBarSpace } from '../../components/GlassTabBar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LocationStore } from '../../services/locationStore';
 import Skeleton from '../../components/Skeleton';
@@ -41,6 +42,7 @@ function getFullImageUrl(path: string | undefined): string {
 export default function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const tabBarSpace = useTabBarSpace();
   const topInset = Math.max(
     insets.top,
     Platform.OS === 'android' ? StatusBar.currentHeight || 28 : 0
@@ -453,7 +455,7 @@ export default function HomeScreen() {
       ) : (
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: tabBarSpace }]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
