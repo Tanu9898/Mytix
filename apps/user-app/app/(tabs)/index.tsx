@@ -29,7 +29,8 @@ const CACHE_KEY = '@mytix_home_cache_v1';
 
 const { width } = Dimensions.get('window');
 const BANNER_CARD_WIDTH = width - 32;
-const BANNER_CARD_HEIGHT = Math.round(BANNER_CARD_WIDTH * (9 / 16));
+// 3:1, a slim promo strip so more of the home screen shows below it
+const BANNER_CARD_HEIGHT = Math.round(BANNER_CARD_WIDTH / 3);
 
 import { API_BASE, BACKEND_HOST } from '../../constants/api';
 
@@ -564,11 +565,11 @@ export default function HomeScreen() {
                       style={styles.bannerCard}
                       onPress={() => router.push('/(tabs)/movies')}
                     >
-                      {/* 100% fitting horizontal banner with zero cropping */}
+                      {/* Fills the slim card edge to edge (trims a little top and bottom) */}
                       <Image
                         source={{ uri: imgUri }}
                         style={styles.bannerImage}
-                        resizeMode="contain"
+                        resizeMode="cover"
                       />
                     </TouchableOpacity>
                   </View>
@@ -1256,8 +1257,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   brandLogo: {
-    width: 145,
-    height: 50,
+    width: 92,
+    height: 32,
   },
   locationSelector: {
     flexDirection: 'row',

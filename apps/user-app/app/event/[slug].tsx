@@ -559,6 +559,8 @@ export default function EventDetailScreen() {
                 heldSeats={heldSeats}
                 maxSeats={10}
                 disabled={isBookingClosed || isSoldOut}
+                eventTitle={event.title}
+                onContinue={handleBookTickets}
               />
             </View>
           )}
