@@ -80,6 +80,39 @@ function getLocalManifest(eventId: string): Record<string, any> {
   }
 }
 
+type ScanWindow = { opensAt: string; closesAt: string; timezone: string };
+
+function getLocalScanWindow(eventId: string): ScanWindow | null {
+  try {
+    const raw = localStorage.getItem(`mytix_scanwindow_${eventId}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The same rule the server applies: a scan outside the event's window never uses the ticket. */
+function checkLocalScanWindow(eventId: string, at: Date): { title: string; message: string } | null {
+  const win = getLocalScanWindow(eventId);
+  if (!win) return null;
+  if (at < new Date(win.opensAt)) {
+    const when = new Intl.DateTimeFormat("en-AU", {
+      weekday: "short",
+      day: "numeric",
+      month: "long",
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+      timeZone: win.timezone || "Australia/Sydney"
+    }).format(new Date(win.opensAt));
+    return { title: "TOO EARLY", message: `Entry opens on ${when}. Ask the guest to come back then. The ticket has not been used.` };
+  }
+  if (at > new Date(win.closesAt)) {
+    return { title: "EVENT ENDED", message: "This event has ended. The ticket can no longer be used." };
+  }
+  return null;
+}
+
 function saveLocalManifest(eventId: string, manifest: Record<string, any>) {
   try {
     localStorage.setItem(`mytix_manifest_${eventId}`, JSON.stringify(manifest));
@@ -218,16 +251,24 @@ export default function MobileScannerPage() {
     try {
       const res = await api.get(`/scan/manifest/${eventId}`);
       const validTickets = res.data?.data?.manifest || [];
+      const scanWindow = res.data?.data?.scanWindow;
+      if (scanWindow) localStorage.setItem(`mytix_scanwindow_${eventId}`, JSON.stringify(scanWindow));
       const manifestMap: Record<string, any> = {};
 
+      // A local USED mark only stands while its scan still waits in the queue; once synced, the
+      // server's word wins (it lists only tickets that are still VALID).
       const existing = getLocalManifest(eventId);
+      const pendingHashes = new Set(
+        await Promise.all(getOfflineQueue(eventId).map((q: { qrToken: string }) => hashQrToken(q.qrToken)))
+      );
       validTickets.forEach((t: any) => {
+        const keepLocal = pendingHashes.has(t.qrTokenHash) && existing[t.qrTokenHash]?.status === "USED";
         manifestMap[t.qrTokenHash] = {
           id: t.id,
           attendeeName: t.attendeeName || "Attendee",
-          status: existing[t.qrTokenHash]?.status || t.status || "VALID",
-          usedAt: existing[t.qrTokenHash]?.usedAt,
-          usedGate: existing[t.qrTokenHash]?.usedGate
+          status: keepLocal ? "USED" : t.status || "VALID",
+          usedAt: keepLocal ? existing[t.qrTokenHash]?.usedAt : undefined,
+          usedGate: keepLocal ? existing[t.qrTokenHash]?.usedGate : undefined
         };
       });
 
@@ -381,7 +422,8 @@ export default function MobileScannerPage() {
     if (typeof navigator !== "undefined" && navigator.onLine) {
       try {
         const timeoutPromise = new Promise((_, reject) =>
-          setTimeout(() => reject(new Error("NETWORK_TIMEOUT")), 2500)
+          // Long enough for a slow server; only a real outage should fall back to offline checks.
+          setTimeout(() => reject(new Error("NETWORK_TIMEOUT")), 8000)
         );
         const scanPromise = api.post("/scan", {
           qrToken: trimmedToken,
@@ -415,7 +457,7 @@ export default function MobileScannerPage() {
             status: "VALID",
             granted: true,
             title: "ENTRY GRANTED",
-            message: data.message || "Valid Ticket - Welcome!",
+            message: data.message || "Ticket is valid. Allow entry.",
             attendeeName: data.attendeeName,
             ticketType: data.ticketTypeName,
             seat: data.seat
@@ -436,8 +478,12 @@ export default function MobileScannerPage() {
                 ? "ALREADY CHECKED IN"
                 : data?.result === "WRONG_EVENT"
                   ? "WRONG EVENT"
-                  : "ENTRY DENIED",
-            message: data?.message || "Invalid ticket or wrong event.",
+                  : data?.reason === "TOO_EARLY"
+                    ? "TOO EARLY"
+                    : data?.reason === "EVENT_ENDED"
+                      ? "EVENT ENDED"
+                      : "ENTRY DENIED",
+            message: data?.message || "This ticket cannot be used. Do not allow entry.",
             attendeeName: data?.attendeeName,
             previouslyUsedAt: data?.previouslyUsedAt,
             previouslyUsedGate: data?.previouslyUsedGate
@@ -464,7 +510,7 @@ export default function MobileScannerPage() {
           setScanResult({
             status: "INVALID",
             granted: false,
-            title: "UNRECOGNIZED TICKET",
+            title: "CANNOT SCAN",
             message: errMessage
           });
 
@@ -488,8 +534,8 @@ export default function MobileScannerPage() {
         setScanResult({
           status: "INVALID",
           granted: false,
-          title: "UNRECOGNIZED TICKET (OFFLINE)",
-          message: "Ticket not found in local gate manifest. Check connection or event."
+          title: "TICKET NOT FOUND",
+          message: "No internet, and this ticket is not on the saved list for this event. Check the event at the top, or wait for the internet to return."
         });
 
         // The result stays on screen until staff close it.
@@ -508,13 +554,27 @@ export default function MobileScannerPage() {
           status: "ALREADY_USED",
           granted: false,
           title: "ALREADY CHECKED IN",
-          message: `Already scanned offline at ${cachedTicket.usedGate || "this gate"} at ${usedTime}.`,
+          message: `This ticket was already used at ${cachedTicket.usedGate || "this gate"} at ${usedTime}. Do not allow entry.`,
           attendeeName: cachedTicket.attendeeName,
           previouslyUsedAt: cachedTicket.usedAt,
           previouslyUsedGate: cachedTicket.usedGate
         });
 
         // The result stays on screen until staff close it.
+        return;
+      }
+
+      const outsideWindow = checkLocalScanWindow(selectedEventId, new Date());
+      if (outsideWindow) {
+        if (soundEnabled) playGateSound("ERROR");
+        if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+        setScanResult({
+          status: "INVALID",
+          granted: false,
+          title: outsideWindow.title,
+          message: outsideWindow.message,
+          attendeeName: cachedTicket.attendeeName
+        });
         return;
       }
 
@@ -542,8 +602,8 @@ export default function MobileScannerPage() {
       setScanResult({
         status: "VALID",
         granted: true,
-        title: "ENTRY GRANTED (OFFLINE)",
-        message: "Validated locally • Queued for sync",
+        title: "ENTRY GRANTED",
+        message: "Ticket is valid. Allow entry. (No internet: this scan will be saved when the connection returns.)",
         attendeeName: cachedTicket.attendeeName,
         ticketType: "Valid Admission"
       });
@@ -556,7 +616,7 @@ export default function MobileScannerPage() {
         status: "INVALID",
         granted: false,
         title: "SCAN ERROR",
-        message: "Unable to process QR code."
+        message: "This QR code could not be read. Try scanning again."
       });
       // The result stays on screen until staff close it.
     }

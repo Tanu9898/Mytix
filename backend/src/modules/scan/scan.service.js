@@ -1,6 +1,6 @@
 import { prisma } from "../../lib/prisma.js";
 import { verifySignedQrToken } from "../tickets/qr.service.js";
-import { checkScanWindow } from "./scanWindow.js";
+import { checkScanWindow, getScanWindow } from "./scanWindow.js";
 import { logger } from "../../lib/logger.js";
 import { AppError } from "../../utils/errors.js";
 
@@ -16,10 +16,10 @@ async function verifyOrganiserEventAccess(userId, userRole, eventId, staffOrgani
       select: { organiserId: true }
     });
     if (!event || event.organiserId !== staffOrganiserId) {
-      throw new AppError("FORBIDDEN", 403, "You do not have permission to scan tickets for this organiser's event.");
+      throw new AppError("FORBIDDEN", 403, "This ticket is for an event run by another organiser. You cannot scan it.");
     }
     if (staffEventId && eventId !== staffEventId) {
-      throw new AppError("FORBIDDEN", 403, "This ticket is for a different event than your assigned gate.");
+      throw new AppError("FORBIDDEN", 403, "This ticket is for a different event than the one you are assigned to.");
     }
     return true;
   }
@@ -38,7 +38,7 @@ async function verifyOrganiserEventAccess(userId, userRole, eventId, staffOrgani
   });
 
   if (!event || event.organiserId !== organiser.id) {
-    throw new AppError("FORBIDDEN", 403, "You do not have permission to scan tickets for this event.");
+    throw new AppError("FORBIDDEN", 403, "You do not have access to scan tickets for this event.");
   }
 
   return true;
@@ -61,7 +61,7 @@ export async function processOnlineScan({ qrToken, gate, deviceId, eventId, user
     return {
       result: "INVALID",
       granted: false,
-      message: "Cryptographic signature invalid or forged barcode."
+      message: "This QR code is not a Mytix ticket. Do not allow entry."
     };
   }
 
@@ -94,7 +94,7 @@ export async function processOnlineScan({ qrToken, gate, deviceId, eventId, user
     return {
       result: "INVALID",
       granted: false,
-      message: "Ticket not found in platform database."
+      message: "This ticket was not found. Do not allow entry."
     };
   }
 
@@ -107,7 +107,7 @@ export async function processOnlineScan({ qrToken, gate, deviceId, eventId, user
       result: "WRONG_EVENT",
       granted: false,
       attendeeName: ticket.attendeeName,
-      message: `This ticket is for ${ticket.order.event.title}, not the event selected on this scanner.`
+      message: `This ticket is for ${ticket.order.event.title}. It is not valid for the event selected at the top.`
     };
   }
 
@@ -128,7 +128,7 @@ export async function processOnlineScan({ qrToken, gate, deviceId, eventId, user
     return {
       result: "CANCELLED",
       granted: false,
-      message: "This event has been cancelled. Entry prohibited."
+      message: "This event has been cancelled. Do not allow entry."
     };
   }
 
@@ -166,7 +166,7 @@ export async function processOnlineScan({ qrToken, gate, deviceId, eventId, user
       attendeeName: ticket.attendeeName,
       previouslyUsedAt: ticket.usedAt,
       previouslyUsedGate: ticket.usedGate,
-      message: `Already scanned at ${ticket.usedGate || "another gate"} at ${usedFormatted}.`
+      message: `This ticket was already used at ${ticket.usedGate || "another gate"} at ${usedFormatted}. Do not allow entry.`
     };
   }
 
@@ -174,7 +174,7 @@ export async function processOnlineScan({ qrToken, gate, deviceId, eventId, user
     return {
       result: "INVALID",
       granted: false,
-      message: `Ticket status is ${ticket.status}. Entry prohibited.`
+      message: `This ticket is ${String(ticket.status).toLowerCase()}. Do not allow entry.`
     };
   }
 
@@ -213,7 +213,7 @@ export async function processOnlineScan({ qrToken, gate, deviceId, eventId, user
       ticketTypeName: tierName,
       eventTitle: event.title,
       gate,
-      message: "Entry granted. Welcome!"
+      message: "Ticket is valid. Allow entry."
     };
   }
 
@@ -231,7 +231,7 @@ export async function processOnlineScan({ qrToken, gate, deviceId, eventId, user
   return {
     result: "ALREADY_USED",
     granted: false,
-    message: "Ticket was scanned simultaneously at another gate."
+    message: "This ticket was just scanned at another gate. Do not allow entry."
   };
 }
 
@@ -243,12 +243,21 @@ export async function exportEventManifest(eventId, userId, userRole, staffOrgani
 
   const event = await prisma.event.findUnique({
     where: { id: eventId },
-    select: { id: true, title: true, startsAt: true }
+    select: {
+      id: true,
+      title: true,
+      startsAt: true,
+      doorsOpenAt: true,
+      venue: { select: { timezone: true } }
+    }
   });
 
   if (!event) {
     throw new AppError("NOT_FOUND", 404, "Event not found.");
   }
+
+  // The scanner applies the same window offline, so a dropped connection never lets an early scan in.
+  const { opensAt, closesAt } = getScanWindow(event);
 
   const validTickets = await prisma.ticket.findMany({
     where: {
@@ -266,6 +275,11 @@ export async function exportEventManifest(eventId, userId, userRole, staffOrgani
   return {
     eventId: event.id,
     eventTitle: event.title,
+    scanWindow: {
+      opensAt: opensAt.toISOString(),
+      closesAt: closesAt.toISOString(),
+      timezone: event.venue?.timezone || "Australia/Sydney"
+    },
     generatedAt: new Date().toISOString(),
     totalValidTickets: validTickets.length,
     manifest: validTickets
@@ -471,7 +485,7 @@ export async function manualCheckInTicket({ ticketId, gate, userId, userRole, st
   await verifyOrganiserEventAccess(userId, userRole, ticket.order.event.id, staffOrganiserId);
 
   if (ticket.order.event.status === "CANCELLED") {
-    return { success: false, message: "This event has been cancelled. Entry prohibited." };
+    return { success: false, message: "This event has been cancelled. Do not allow entry." };
   }
 
   const windowCheck = checkScanWindow(ticket.order.event);
@@ -488,7 +502,7 @@ export async function manualCheckInTicket({ ticketId, gate, userId, userRole, st
   }
 
   if (ticket.status !== "VALID") {
-    return { success: false, message: `Ticket status is ${ticket.status}. Entry prohibited.` };
+    return { success: false, message: `This ticket is ${String(ticket.status).toLowerCase()}. Do not allow entry.` };
   }
 
   const now = new Date();

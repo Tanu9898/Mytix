@@ -45,14 +45,14 @@ export function checkScanWindow(event, at = new Date()) {
     return {
       allowed: false,
       reason: "TOO_EARLY",
-      message: `Too early: scanning opens at ${formatLocal(opensAt, tz)}. This ticket has not been used.`
+      message: `Entry opens on ${formatLocal(opensAt, tz)}. Ask the guest to come back then. The ticket has not been used.`
     };
   }
   if (at > closesAt) {
     return {
       allowed: false,
       reason: "EVENT_ENDED",
-      message: "Scanning closed: this event has ended."
+      message: "This event has ended. The ticket can no longer be used."
     };
   }
   return { allowed: true };
