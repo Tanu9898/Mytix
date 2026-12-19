@@ -4,6 +4,7 @@ import { hashPassword, verifyPassword } from "../auth/password.service.js";
 import { createRefreshToken, generateAccessToken } from "../auth/token.service.js";
 import { AppError } from "../../utils/errors.js";
 import { parseCursorPagination, formatPaginatedResponse } from "../../utils/pagination.js";
+import { getTicketQrToken } from "../tickets/qr.service.js";
 
 export async function getUserProfile(userId) {
   const user = await prisma.user.findUnique({
@@ -213,7 +214,9 @@ export async function getUserTickets(userId, query) {
     include: {
       order: {
         select: {
+          id: true,
           orderNumber: true,
+          eventId: true,
           event: {
             select: {
               id: true,
@@ -230,7 +233,19 @@ export async function getUserTickets(userId, query) {
     }
   });
 
-  return formatPaginatedResponse(tickets, limit);
+  // qrToken is what the QR code must encode: the gate scanner verifies its signature and
+  // looks the ticket up by its hash. qrTokenHash on its own can never be scanned.
+  const withTokens = await Promise.all(
+    tickets.map(async ({ qrTokenHash, ...ticket }) => ({
+      ...ticket,
+      qrToken: await getTicketQrToken(prisma, { ...ticket, qrTokenHash }, {
+        orderId: ticket.order.id,
+        eventId: ticket.order.eventId
+      })
+    }))
+  );
+
+  return formatPaginatedResponse(withTokens, limit);
 }
 
 export async function followArtist(userId, artistId) {

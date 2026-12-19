@@ -34,17 +34,25 @@ function getPublicKeyObject() {
 }
 
 /**
- * Generates an Ed25519 cryptographically signed token for offline ticket verification.
- * Structure: base64(payload) + "." + base64(signature)
+ * Generates the Ed25519 signed token encoded in a ticket's QR code.
+ * Structure: base64url(payload) + "." + base64url(signature)
+ *
+ * The token is deterministic: the nonce is derived from the ticket and order ids, the issue
+ * time is the ticket's createdAt, and Ed25519 signatures are deterministic. So the same ticket
+ * always yields the same token, and the token can be rebuilt whenever it is needed (My Tickets,
+ * printable ticket) and still match the qrTokenHash stored at issue time.
  */
-export function generateSignedQrToken({ ticketId, eventId, orderId }) {
-  const nonce = crypto.randomBytes(8).toString("hex");
+export function generateSignedQrToken({ ticketId, eventId, orderId, issuedAt }) {
+  if (!issuedAt) {
+    throw new AppError("QR_ISSUED_AT_REQUIRED", 500, "generateSignedQrToken requires issuedAt.");
+  }
+  const nonce = crypto.createHash("sha256").update(`mytix-qr:${ticketId}:${orderId}`).digest("hex").slice(0, 16);
   const payload = JSON.stringify({
     t: ticketId,
     e: eventId,
     o: orderId,
     n: nonce,
-    iat: Math.floor(Date.now() / 1000)
+    iat: Math.floor(new Date(issuedAt).getTime() / 1000)
   });
 
   const payloadB64 = Buffer.from(payload).toString("base64url");
@@ -54,9 +62,36 @@ export function generateSignedQrToken({ ticketId, eventId, orderId }) {
   const signatureB64 = signature.toString("base64url");
 
   const token = `${payloadB64}.${signatureB64}`;
-  const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+  const tokenHash = hashQrToken(token);
 
   return { token, tokenHash };
+}
+
+export function hashQrToken(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+/**
+ * Returns the QR token for an issued ticket. Tickets issued before tokens were deterministic
+ * have a stored hash that no token can match any more (their random token was never kept), so
+ * their stored hash is replaced with the rebuilt token's hash, which makes them scannable.
+ *
+ * @param {object} db Prisma client or transaction
+ * @param {{ id: string, createdAt: Date, qrTokenHash: string, status?: string }} ticket
+ * @param {{ orderId: string, eventId: string }} ids
+ */
+export async function getTicketQrToken(db, ticket, { orderId, eventId }) {
+  const { token, tokenHash } = generateSignedQrToken({
+    ticketId: ticket.id,
+    eventId,
+    orderId,
+    issuedAt: ticket.createdAt
+  });
+  if (ticket.qrTokenHash !== tokenHash) {
+    await db.ticket.update({ where: { id: ticket.id }, data: { qrTokenHash: tokenHash } });
+    logger.info("Re-keyed legacy ticket QR hash to deterministic token", { ticketId: ticket.id });
+  }
+  return token;
 }
 
 /**
@@ -78,7 +113,7 @@ export function verifySignedQrToken(token) {
     }
 
     const payload = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8"));
-    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    const tokenHash = hashQrToken(token);
 
     return {
       valid: true,

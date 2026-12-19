@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { prisma } from "../../lib/prisma.js";
-import { generateSignedQrToken, renderQrCodeDataUri } from "./qr.service.js";
+import { generateSignedQrToken, getTicketQrToken, renderQrCodeDataUri } from "./qr.service.js";
 import { renderTicketHtml } from "./ticketHtml.service.js";
 import { sendOrderConfirmationNotification } from "../notifications/email.service.js";
 import { logger } from "../../lib/logger.js";
@@ -51,10 +51,13 @@ export async function generateTicketsForOrder(orderId, attendeesList = []) {
       };
       attendeeIndex++;
 
+      // The token is rebuilt later from these same values, so createdAt must equal issuedAt.
+      const issuedAt = new Date();
       const { token, tokenHash } = generateSignedQrToken({
         ticketId,
         eventId: order.eventId,
-        orderId: order.id
+        orderId: order.id,
+        issuedAt
       });
 
       let seatRow = null;
@@ -91,6 +94,7 @@ export async function generateTicketsForOrder(orderId, attendeesList = []) {
           attendeeName: attendee.name,
           attendeeEmail: attendee.email,
           qrTokenHash: tokenHash,
+          createdAt: issuedAt,
           seatRow,
           seatNumber,
           sectionName,
@@ -172,12 +176,8 @@ export async function getTicketHtmlView(ticketId, userId, userRole) {
   const { event } = ticket.order;
   const item = ticket.order.items[0];
 
-  // Generate the signed QR token and render to Data URI
-  const { token } = generateSignedQrToken({
-    ticketId: ticket.id,
-    eventId: event.id,
-    orderId: ticket.order.id
-  });
+  // Rebuild the ticket's own signed QR token (the one the gate scanner accepts)
+  const token = await getTicketQrToken(prisma, ticket, { orderId: ticket.order.id, eventId: event.id });
 
   const qrCodeDataUri = await renderQrCodeDataUri(token);
 

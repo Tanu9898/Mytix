@@ -1,5 +1,6 @@
 import { prisma } from "../../lib/prisma.js";
 import { verifySignedQrToken } from "../tickets/qr.service.js";
+import { checkScanWindow } from "./scanWindow.js";
 import { logger } from "../../lib/logger.js";
 import { AppError } from "../../utils/errors.js";
 
@@ -71,7 +72,15 @@ export async function processOnlineScan({ qrToken, gate, deviceId, userId, userR
       order: {
         include: {
           event: {
-            select: { id: true, title: true, organiserId: true, status: true }
+            select: {
+              id: true,
+              title: true,
+              organiserId: true,
+              status: true,
+              startsAt: true,
+              doorsOpenAt: true,
+              venue: { select: { timezone: true } }
+            }
           },
           items: {
             include: { ticketType: { select: { name: true } } }
@@ -107,6 +116,17 @@ export async function processOnlineScan({ qrToken, gate, deviceId, userId, userR
       result: "CANCELLED",
       granted: false,
       message: "This event has been cancelled. Entry prohibited."
+    };
+  }
+
+  // Only inside the event's scan window; outside it the ticket is left untouched.
+  const windowCheck = checkScanWindow(event, now);
+  if (!windowCheck.allowed) {
+    return {
+      result: "INVALID",
+      reason: windowCheck.reason,
+      granted: false,
+      message: windowCheck.message
     };
   }
 
@@ -245,6 +265,11 @@ export async function exportEventManifest(eventId, userId, userRole) {
 export async function syncOfflineScans({ eventId, scans, userId, userRole }) {
   await verifyOrganiserEventAccess(userId, userRole, eventId);
 
+  const syncEvent = await prisma.event.findUnique({
+    where: { id: eventId },
+    select: { startsAt: true, doorsOpenAt: true, venue: { select: { timezone: true } } }
+  });
+
   // Sort chronologically ascending so earlier scans win
   const sortedScans = [...scans].sort((a, b) => new Date(a.scannedAt) - new Date(b.scannedAt));
 
@@ -269,6 +294,12 @@ export async function syncOfflineScans({ eventId, scans, userId, userRole }) {
     }
 
     const scanTime = new Date(item.scannedAt);
+
+    // An offline scan made outside the event's scan window does not use the ticket.
+    if (syncEvent && !checkScanWindow(syncEvent, scanTime).allowed) {
+      invalidCount++;
+      continue;
+    }
 
     if (ticket.status === "VALID") {
       const updateResult = await prisma.ticket.updateMany({
@@ -403,7 +434,17 @@ export async function manualCheckInTicket({ ticketId, gate, userId, userRole, st
     include: {
       order: {
         include: {
-          event: { select: { id: true, title: true, organiserId: true, status: true } },
+          event: {
+            select: {
+              id: true,
+              title: true,
+              organiserId: true,
+              status: true,
+              startsAt: true,
+              doorsOpenAt: true,
+              venue: { select: { timezone: true } }
+            }
+          },
           items: { include: { ticketType: { select: { name: true } } } }
         }
       }
@@ -416,12 +457,25 @@ export async function manualCheckInTicket({ ticketId, gate, userId, userRole, st
 
   await verifyOrganiserEventAccess(userId, userRole, ticket.order.event.id, staffOrganiserId);
 
+  if (ticket.order.event.status === "CANCELLED") {
+    return { success: false, message: "This event has been cancelled. Entry prohibited." };
+  }
+
+  const windowCheck = checkScanWindow(ticket.order.event);
+  if (!windowCheck.allowed) {
+    return { success: false, reason: windowCheck.reason, message: windowCheck.message };
+  }
+
   if (ticket.status === "USED") {
     return {
       success: false,
       alreadyUsed: true,
       message: `Already checked in at ${ticket.usedGate || "gate"} on ${ticket.usedAt?.toLocaleTimeString()}`
     };
+  }
+
+  if (ticket.status !== "VALID") {
+    return { success: false, message: `Ticket status is ${ticket.status}. Entry prohibited.` };
   }
 
   const now = new Date();
