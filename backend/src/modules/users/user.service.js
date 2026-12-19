@@ -223,6 +223,8 @@ export async function getUserTickets(userId, query) {
               title: true,
               slug: true,
               startsAt: true,
+              posterPath: true,
+              category: true,
               venue: {
                 select: { name: true, city: true, timezone: true }
               }

@@ -26,10 +26,10 @@ import { fetchWithAuth, fetchFreshUserProfile } from '../../services/auth';
 type EventExtras = { posterPath?: string | null; category?: string | null };
 
 const STATUS: Record<string, { label: string; bg: string; fg: string }> = {
-  VALID: { label: 'VALID', bg: '#10B981', fg: '#FFFFFF' },
-  USED: { label: 'USED', bg: '#64748B', fg: '#FFFFFF' },
-  CANCELLED: { label: 'CANCELLED', bg: '#E11D48', fg: '#FFFFFF' },
-  REFUNDED: { label: 'REFUNDED', bg: '#D97706', fg: '#FFFFFF' },
+  VALID: { label: 'VALID', bg: '#ECFDF5', fg: '#047857' },
+  USED: { label: 'USED', bg: '#F1F5F9', fg: '#475569' },
+  CANCELLED: { label: 'CANCELLED', bg: '#FFF1F2', fg: '#BE123C' },
+  REFUNDED: { label: 'REFUNDED', bg: '#FFFBEB', fg: '#B45309' },
 };
 
 function getFullImageUrl(path?: string | null): string | null {
@@ -83,7 +83,6 @@ export default function MyTicketsScreen() {
   const [user, setUser] = useState<any>(null);
   const [upcoming, setUpcoming] = useState<any[]>([]);
   const [past, setPast] = useState<any[]>([]);
-  const [extras, setExtras] = useState<Record<string, EventExtras>>({});
   const [tab, setTab] = useState<'upcoming' | 'past'>('upcoming');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -126,23 +125,6 @@ export default function MyTicketsScreen() {
       };
       setUpcoming(list.filter((t) => time(t) >= now).sort((a, b) => time(a) - time(b)));
       setPast(list.filter((t) => time(t) < now).sort((a, b) => time(b) - time(a)));
-
-      // Poster + category are not on the tickets endpoint: read them from each event once.
-      const slugs = [...new Set(list.map((t) => eventOf(t).slug).filter(Boolean))] as string[];
-      const entries = await Promise.all(
-        slugs.map(async (slug) => {
-          try {
-            const r = await fetch(`${API_BASE}/events/${slug}`);
-            if (!r.ok) return [slug, {}] as const;
-            const j = await r.json();
-            const e = j.data || j;
-            return [slug, { posterPath: e.posterPath, category: e.category }] as const;
-          } catch {
-            return [slug, {}] as const;
-          }
-        })
-      );
-      setExtras(Object.fromEntries(entries));
     } catch (err) {
       console.error('Failed to fetch tickets:', err);
       setUpcoming([]);
@@ -168,7 +150,7 @@ export default function MyTicketsScreen() {
   const renderTicketCard = ({ item }: { item: any }) => {
     const event = eventOf(item);
     const venue = event.venue || event.venues || {};
-    const extra = (event.slug && extras[event.slug]) || {};
+    const extra: EventExtras = event;
     const poster = getFullImageUrl(extra.posterPath);
     const rawDate = event.startsAt || event.starts_at;
     const eventDate = rawDate ? new Date(rawDate) : null;
@@ -474,8 +456,10 @@ const styles = StyleSheet.create({
   cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#0F172A',
+    backgroundColor: '#FFFFFF',
     padding: 18,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
   },
   badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10, flexWrap: 'wrap' },
   statusBadge: {
@@ -492,15 +476,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#FDE68A',
+    backgroundColor: '#FEF3C7',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 20,
   },
   seatBadgeText: { fontSize: 11, fontWeight: '900', color: '#92400E', letterSpacing: 0.5 },
-  eventTitle: { fontSize: 24, fontWeight: '900', color: '#FFFFFF', letterSpacing: -0.4 },
-  eventSubtitle: { fontSize: 13, color: '#CBD5E1', marginTop: 4 },
-  poster: { width: 92, height: 92, borderRadius: 14, backgroundColor: '#1E293B' },
+  eventTitle: { fontSize: 22, fontWeight: '900', color: '#0F172A', letterSpacing: -0.4 },
+  eventSubtitle: { fontSize: 13, color: '#64748B', marginTop: 4 },
+  poster: { width: 84, height: 84, borderRadius: 14, backgroundColor: '#F1F5F9' },
 
   details: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 10 },
   detailRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14 },

@@ -30,12 +30,12 @@ type Ticket = {
       title?: string;
       slug?: string;
       startsAt?: string;
+      posterPath?: string | null;
+      category?: string | null;
       venue?: { name?: string; city?: string };
     };
   };
 };
-
-type EventExtras = { posterPath?: string | null; category?: string | null };
 
 const STATUS_STYLE: Record<string, { label: string; cls: string; dot: string }> = {
   VALID: { label: 'Valid', cls: 'bg-success-light text-success border-success/20', dot: 'bg-success' },
@@ -68,7 +68,6 @@ export default function MyTicketsPage() {
   const { user, loading: authLoading } = useAuthStore();
   const [upcoming, setUpcoming] = useState<Ticket[]>([]);
   const [past, setPast] = useState<Ticket[]>([]);
-  const [extras, setExtras] = useState<Record<string, EventExtras>>({});
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'upcoming' | 'past'>('upcoming');
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -98,23 +97,6 @@ export default function MyTicketsPage() {
         up.sort((a, b) => new Date(a.order?.event?.startsAt || 0).getTime() - new Date(b.order?.event?.startsAt || 0).getTime());
         setUpcoming(up);
         setPast(old);
-
-        // Poster + category are not on the tickets endpoint: read them from each event once.
-        const slugs = [...new Set(list.map((t) => t.order?.event?.slug).filter(Boolean) as string[])];
-        const entries = await Promise.all(
-          slugs.map(async (slug) => {
-            try {
-              const r = await fetch(`${API_BASE}/events/${slug}`);
-              if (!r.ok) return [slug, {}] as const;
-              const j = await r.json();
-              const e = j.data || j;
-              return [slug, { posterPath: e.posterPath, category: e.category }] as const;
-            } catch {
-              return [slug, {}] as const;
-            }
-          })
-        );
-        setExtras(Object.fromEntries(entries));
       } catch (error) {
         console.error('Failed to fetch tickets:', error);
       } finally {
@@ -243,7 +225,7 @@ export default function MyTicketsPage() {
             {list.map((ticket) => {
               const event = ticket.order?.event || {};
               const venue = event.venue || {};
-              const extra = (event.slug && extras[event.slug]) || {};
+              const extra = event;
               const eventDate = event.startsAt ? new Date(event.startsAt) : null;
               const formattedDate = eventDate
                 ? eventDate.toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
