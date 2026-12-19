@@ -1,4 +1,4 @@
-import { MYTIX_LOGO_WHITE_DATA_URI } from "./mytixLogo.js";
+import { MYTIX_LOGO_DARK_DATA_URI } from "./mytixLogo.js";
 
 /**
  * Renders a standalone, responsive dynamic HTML E-Ticket with embedded QR Code.
@@ -91,17 +91,17 @@ export function renderTicketHtml({
     }
 
     .ticket-header {
-      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-      color: #ffffff;
+      background: #f6c636;
+      color: #0f172a;
       padding: 28px 32px;
       position: relative;
     }
 
     .header-badge {
       display: inline-block;
-      background: rgba(246, 198, 54, 0.15);
-      border: 1px solid rgba(246, 198, 54, 0.45);
-      color: #fcd34d;
+      background: rgba(15, 23, 42, 0.08);
+      border: 1px solid rgba(15, 23, 42, 0.25);
+      color: #0f172a;
       font-size: 11px;
       font-weight: 700;
       letter-spacing: 1px;
@@ -116,7 +116,7 @@ export function renderTicketHtml({
       font-weight: 800;
       line-height: 1.25;
       margin-bottom: 6px;
-      color: #ffffff;
+      color: #0f172a;
     }
 
     .ticket-body {
@@ -278,10 +278,10 @@ export function renderTicketHtml({
 
   <div class="ticket-container">
     <div class="ticket-header">
-      <img src="${MYTIX_LOGO_WHITE_DATA_URI}" alt="Mytix" style="display: block; height: 22px; width: auto; margin-bottom: 16px;">
+      <img src="${MYTIX_LOGO_DARK_DATA_URI}" alt="Mytix" style="display: block; height: 22px; width: auto; margin-bottom: 16px;">
       <span class="header-badge">${eventCategory || "LIVE EVENT"}</span>
       <h1 class="event-title">${eventTitle}</h1>
-      <p style="color: #94a3b8; font-size: 14px;">Order Ref: <strong>${orderNumber}</strong></p>
+      <p style="color: #422006; font-size: 14px;">Order Ref: <strong>${orderNumber}</strong></p>
     </div>
 
     <div class="ticket-body">
