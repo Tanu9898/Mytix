@@ -1,10 +1,10 @@
 "use client";
 
 import React, { useEffect, useState, Suspense } from 'react';
-import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CheckCircle, XCircle, AlertCircle, Clock, Ticket } from 'lucide-react';
 import { API_BASE } from '@/config/api';
+import { Button } from '@/components/ui/primitives';
 import { fetchWithAuth } from '@/lib/fetchWithAuth';
 
 const POLL_INTERVAL_MS = 1500;
@@ -98,49 +98,49 @@ function CheckoutCompleteContent() {
 
   const content: Record<Phase, { icon: React.ReactNode; title: string; body: string; actions: React.ReactNode }> = {
     checking: {
-      icon: <div className="w-12 h-12 border-4 border-amber-400 border-t-transparent rounded-full animate-spin" />,
+      icon: <div className="w-12 h-12 border-4 border-brand-400 border-t-transparent rounded-full animate-spin" />,
       title: 'Confirming your payment…',
       body: 'Please keep this page open. This usually takes a few seconds.',
       actions: null
     },
     paid: {
-      icon: <CheckCircle className="w-14 h-14 text-emerald-500" />,
+      icon: <CheckCircle className="w-14 h-14 text-success" />,
       title: 'Payment successful!',
       body: 'Your tickets are ready. Taking you to them now…',
       actions: <PrimaryLink href="/tickets">View my tickets</PrimaryLink>
     },
     'paid-pending': {
-      icon: <CheckCircle className="w-14 h-14 text-emerald-500" />,
+      icon: <CheckCircle className="w-14 h-14 text-success" />,
       title: 'Payment confirmed',
       body: 'Your tickets are being generated and will appear in My Tickets shortly. We will also email them to you.',
       actions: <PrimaryLink href="/tickets">Go to my tickets</PrimaryLink>
     },
     cancelled: {
-      icon: <AlertCircle className="w-14 h-14 text-amber-500" />,
+      icon: <AlertCircle className="w-14 h-14 text-warning" />,
       title: 'Tickets sold out',
       body: 'The tickets sold out before your payment went through. A full refund has been started automatically and will reach your account in a few business days.',
       actions: <PrimaryLink href="/orders">View my orders</PrimaryLink>
     },
     refunded: {
-      icon: <AlertCircle className="w-14 h-14 text-amber-500" />,
+      icon: <AlertCircle className="w-14 h-14 text-warning" />,
       title: 'Order refunded',
       body: 'This order has been refunded. The money will reach your account in a few business days.',
       actions: <PrimaryLink href="/orders">View my orders</PrimaryLink>
     },
     failed: {
-      icon: <XCircle className="w-14 h-14 text-red-500" />,
+      icon: <XCircle className="w-14 h-14 text-danger" />,
       title: 'Payment not completed',
       body: 'Your payment did not go through and you have not been charged. Please select your tickets again and retry.',
       actions: <PrimaryLink href={retryHref}>Try again</PrimaryLink>
     },
     slow: {
-      icon: <Clock className="w-14 h-14 text-amber-500" />,
+      icon: <Clock className="w-14 h-14 text-warning" />,
       title: 'Still processing',
       body: 'Your payment is taking longer than usual to confirm. If it succeeds, your order and tickets will appear in My Orders shortly. You will not be charged twice.',
       actions: <PrimaryLink href="/orders">View my orders</PrimaryLink>
     },
     error: {
-      icon: <XCircle className="w-14 h-14 text-red-500" />,
+      icon: <XCircle className="w-14 h-14 text-danger" />,
       title: 'Order not found',
       body: 'We could not find this order on your account.',
       actions: <PrimaryLink href="/orders">View my orders</PrimaryLink>
@@ -150,13 +150,13 @@ function CheckoutCompleteContent() {
   const view = content[phase];
 
   return (
-    <div className="min-h-screen bg-gray-50/70 flex items-center justify-center px-4 py-16">
-      <div className="max-w-md w-full bg-white rounded-3xl shadow-[0_2px_20px_rgba(0,0,0,0.04)] border border-gray-100 p-8 text-center">
+    <div className="min-h-screen bg-surface flex items-center justify-center px-4 py-16">
+      <div className="max-w-md w-full bg-white rounded-2xl shadow-card border border-line p-8 text-center">
         <div className="flex justify-center mb-5">{view.icon}</div>
-        <h1 className="text-2xl font-black text-gray-900 tracking-tight">{view.title}</h1>
-        <p className="text-sm text-slate-600 mt-3 leading-relaxed">{view.body}</p>
+        <h1 className="text-2xl font-bold text-ink">{view.title}</h1>
+        <p className="text-sm text-muted mt-3 leading-relaxed">{view.body}</p>
         {orderNumber && (
-          <p className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-slate-400">
+          <p className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-faint">
             <Ticket className="w-3.5 h-3.5" /> Order {orderNumber}
           </p>
         )}
@@ -168,20 +168,17 @@ function CheckoutCompleteContent() {
 
 function PrimaryLink({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <Link
-      href={href}
-      className="inline-flex w-full items-center justify-center bg-[#F6C636] hover:bg-amber-400 text-slate-950 font-black py-3.5 rounded-2xl transition-colors"
-    >
+    <Button href={href} size="lg" className="w-full">
       {children}
-    </Link>
+    </Button>
   );
 }
 
 export default function CheckoutCompletePage() {
   return (
     <Suspense fallback={
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="animate-spin rounded-full h-12 w-12 border-4 border-amber-400 border-t-transparent"></div>
+      <div className="min-h-screen flex items-center justify-center bg-surface">
+        <div className="animate-spin rounded-full h-12 w-12 border-4 border-brand-400 border-t-transparent"></div>
       </div>
     }>
       <CheckoutCompleteContent />
