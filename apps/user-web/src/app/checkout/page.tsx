@@ -1,24 +1,115 @@
 "use client";
 
-import React, { useEffect, useState, Suspense } from 'react';
+import React, { useEffect, useRef, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js';
 import { API_BASE } from '@/config/api';
 import { fetchWithAuth } from '@/lib/fetchWithAuth';
-import { 
-  CheckCircle, 
-  CreditCard, 
-  ShieldCheck, 
-  ChevronLeft, 
-  Calendar, 
-  Mail, 
-  Clock, 
-  Sparkles,
-  Zap,
+import { getStripe, STRIPE_PUBLISHABLE_KEY } from '@/lib/stripe';
+import {
+  CheckCircle,
+  ShieldCheck,
+  ChevronLeft,
+  Calendar,
+  Mail,
+  Clock,
   Ticket,
-  Lock
+  Lock,
+  AlertCircle
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/store/useAuthStore';
+
+type CheckoutSession = {
+  orderNumber: string;
+  clientSecret: string;
+  totalCents: number;
+};
+
+/**
+ * Stripe payment form. Lives inside <Elements>, so it can use the Stripe hooks.
+ * Payment is only treated as done after Stripe confirms it; the order itself is marked
+ * PAID by the backend webhook, which /checkout/complete waits for.
+ */
+function PaymentForm({
+  orderNumber,
+  totalCents,
+  onConfirmingChange
+}: {
+  orderNumber: string;
+  totalCents: number;
+  onConfirmingChange: (confirming: boolean) => void;
+}) {
+  const stripe = useStripe();
+  const elements = useElements();
+  const router = useRouter();
+  const [ready, setReady] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const completeUrl = `/checkout/complete?order=${encodeURIComponent(orderNumber)}`;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!stripe || !elements || submitting) return;
+
+    setSubmitting(true);
+    onConfirmingChange(true);
+    setError(null);
+
+    // Redirect-based methods (3D Secure, Afterpay) send the user to return_url;
+    // everything else resolves here without leaving the page.
+    const { error: stripeError, paymentIntent } = await stripe.confirmPayment({
+      elements,
+      confirmParams: { return_url: `${window.location.origin}${completeUrl}` },
+      redirect: 'if_required'
+    });
+
+    if (stripeError) {
+      setError(stripeError.message || 'Your payment could not be completed. Please try again.');
+      setSubmitting(false);
+      onConfirmingChange(false);
+      return;
+    }
+
+    if (paymentIntent && (paymentIntent.status === 'succeeded' || paymentIntent.status === 'processing')) {
+      router.push(completeUrl);
+      return;
+    }
+
+    setError('Your payment was not completed. Please try another payment method.');
+    setSubmitting(false);
+    onConfirmingChange(false);
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-5">
+      <PaymentElement onReady={() => setReady(true)} options={{ layout: 'tabs' }} />
+
+      {error && (
+        <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-sm font-semibold text-red-700 flex items-start gap-2.5">
+          <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <button
+        type="submit"
+        disabled={!stripe || !elements || !ready || submitting}
+        className="w-full bg-[#635BFF] hover:bg-[#5348E8] text-white font-black py-4 rounded-2xl flex items-center justify-center gap-2 shadow-lg shadow-[#635BFF]/25 transition-all disabled:opacity-50 text-base cursor-pointer"
+      >
+        {submitting ? (
+          <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+        ) : (
+          <>
+            <Lock className="w-4 h-4 stroke-[2.5]" />
+            Pay ${(totalCents / 100).toFixed(2)} AUD
+          </>
+        )}
+      </button>
+    </form>
+  );
+}
 
 function CheckoutContent() {
   const router = useRouter();
@@ -30,8 +121,12 @@ function CheckoutContent() {
   const [hold, setHold] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState<'card' | 'wallet' | 'afterpay'>('card');
+  const [session, setSession] = useState<CheckoutSession | null>(null);
   const [timeLeft, setTimeLeft] = useState<number>(0);
+  // One idempotency key per checkout attempt, so a double click or retry never creates two payments.
+  const idempotencyKeyRef = useRef<string | null>(null);
+  // While Stripe is confirming, the hold timer must not navigate the user away mid-payment.
+  const confirmingRef = useRef(false);
 
   useEffect(() => {
     if (!holdId) {
@@ -71,6 +166,7 @@ function CheckoutContent() {
         // Stop ticking first so the toast and redirect fire exactly once.
         if (interval) clearInterval(interval);
         interval = null;
+        if (confirmingRef.current) return false;
         toast.error("Your ticket reservation has expired. Please select tickets again.");
         router.push(hold.eventSlug ? `/events/${hold.eventSlug}` : '/');
         return false;
@@ -85,32 +181,50 @@ function CheckoutContent() {
     };
   }, [hold?.expiresAt, hold?.eventSlug, router]);
 
-  const handlePayment = async () => {
+  // Step 1: create the PENDING order + Stripe PaymentIntent, then show the Stripe payment form.
+  const startCheckout = async () => {
+    if (processing || session) return;
+    if (!STRIPE_PUBLISHABLE_KEY) {
+      toast.error('Payments are not available right now. Please try again later.');
+      return;
+    }
     setProcessing(true);
     try {
-      // Create Checkout Session via backend (Stripe Australian Dollar processing)
+      if (!idempotencyKeyRef.current) {
+        idempotencyKeyRef.current = crypto.randomUUID();
+      }
       const res = await fetchWithAuth(`${API_BASE}/checkout`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          holdId
-        })
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKeyRef.current
+        },
+        body: JSON.stringify({ holdId })
       });
       const data = await res.json();
-      
+
       if (!res.ok) {
-        // If Stripe keys are in dev demo mode, it fulfills seamlessly
-        if (data.error?.code === 'PAYMENT_GATEWAY_NOT_CONFIGURED') {
-           toast.success('Stripe Payment Successful! Digital tickets issued.');
-           router.push('/tickets');
-           return;
+        // Retrying after an error must be a new attempt with a new key.
+        idempotencyKeyRef.current = null;
+        if (data.error?.code === 'HOLD_EXPIRED') {
+          toast.error(data.error.message);
+          router.push(hold?.eventSlug ? `/events/${hold.eventSlug}` : '/');
+          return;
         }
-        throw new Error(data.error?.message || data.message || 'Payment failed');
+        throw new Error(data.error?.message || data.message || 'Could not start payment. Please try again.');
       }
 
-      toast.success('Payment completed via Stripe! Your tickets are ready.');
-      router.push('/tickets');
-      
+      const { orderNumber, payment, pricing } = data.data || {};
+      if (!orderNumber || !payment?.clientSecret) {
+        throw new Error('Could not start payment. Please try again.');
+      }
+
+      setSession({
+        orderNumber,
+        clientSecret: payment.clientSecret,
+        totalCents: pricing?.totalCents ?? payment.amountCents
+      });
+
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (err: any) {
       toast.error(err.message);
@@ -247,94 +361,48 @@ function CheckoutContent() {
                 </span>
               </div>
 
-              {/* Australian Payment Options */}
-              <div className="space-y-3">
-                
-                {/* 1. Credit / Debit Card (Visa / Mastercard / Amex) */}
-                <label 
-                  onClick={() => setPaymentMethod('card')}
-                  className={`flex items-center justify-between p-4 rounded-2xl border transition-all cursor-pointer ${
-                    paymentMethod === 'card'
-                      ? 'border-[#635BFF] bg-[#635BFF]/5 ring-2 ring-[#635BFF]/20'
-                      : 'border-gray-200 hover:border-gray-300 bg-white'
-                  }`}
+              {/* Stripe Payment Element: renders every method enabled on the Stripe account
+                  (Card, Apple Pay, Google Pay, Afterpay, ...) */}
+              {session ? (
+                <Elements
+                  stripe={getStripe()}
+                  options={{
+                    clientSecret: session.clientSecret,
+                    appearance: {
+                      theme: 'stripe',
+                      variables: { colorPrimary: '#635BFF', borderRadius: '12px' }
+                    }
+                  }}
                 >
-                  <div className="flex items-center gap-3.5">
-                    <div className="w-5 h-5 rounded-full border-2 border-[#635BFF] flex items-center justify-center shrink-0">
-                      {paymentMethod === 'card' && <div className="w-2.5 h-2.5 rounded-full bg-[#635BFF]" />}
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-extrabold text-gray-900">Credit or Debit Card</span>
-                        <span className="text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full">
-                          AUD
-                        </span>
-                      </div>
-                      <span className="text-xs font-semibold text-gray-500 mt-0.5 block">
-                        Visa • Mastercard • American Express • Apple Pay • Google Pay
-                      </span>
-                    </div>
-                  </div>
-                  <CreditCard className="w-4 h-4 text-[#635BFF] shrink-0" />
-                </label>
-
-                {/* 2. Apple Pay & Google Pay (Stripe Express) */}
-                <label 
-                  onClick={() => setPaymentMethod('wallet')}
-                  className={`flex items-center justify-between p-4 rounded-2xl border transition-all cursor-pointer ${
-                    paymentMethod === 'wallet'
-                      ? 'border-[#635BFF] bg-[#635BFF]/5 ring-2 ring-[#635BFF]/20'
-                      : 'border-gray-200 hover:border-gray-300 bg-white'
-                  }`}
-                >
-                  <div className="flex items-center gap-3.5">
-                    <div className="w-5 h-5 rounded-full border-2 border-[#635BFF] flex items-center justify-center shrink-0">
-                      {paymentMethod === 'wallet' && <div className="w-2.5 h-2.5 rounded-full bg-[#635BFF]" />}
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-extrabold text-gray-900">Apple Pay / Google Pay / Link</span>
-                        <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
-                          1-Click
-                        </span>
-                      </div>
-                      <span className="text-xs font-semibold text-gray-500 mt-0.5 block">
-                        Fast biometric checkout powered by Stripe Link
-                      </span>
-                    </div>
-                  </div>
-                  <Zap className="w-4 h-4 text-amber-600 shrink-0" />
-                </label>
-
-                {/* 3. Afterpay (Australia) */}
-                <label 
-                  onClick={() => setPaymentMethod('afterpay')}
-                  className={`flex items-center justify-between p-4 rounded-2xl border transition-all cursor-pointer ${
-                    paymentMethod === 'afterpay'
-                      ? 'border-[#635BFF] bg-[#635BFF]/5 ring-2 ring-[#635BFF]/20'
-                      : 'border-gray-200 hover:border-gray-300 bg-white'
-                  }`}
-                >
-                  <div className="flex items-center gap-3.5">
-                    <div className="w-5 h-5 rounded-full border-2 border-[#635BFF] flex items-center justify-center shrink-0">
-                      {paymentMethod === 'afterpay' && <div className="w-2.5 h-2.5 rounded-full bg-[#635BFF]" />}
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-extrabold text-gray-900">Afterpay</span>
-                        <span className="text-[10px] font-black uppercase tracking-wider bg-teal-100 text-teal-800 px-2 py-0.5 rounded-full">
-                          Pay in 4
-                        </span>
-                      </div>
-                      <span className="text-xs font-semibold text-gray-500 mt-0.5 block">
-                        4 interest-free payments of ${(finalAmount / 4).toFixed(2)} AUD
-                      </span>
-                    </div>
-                  </div>
-                  <Sparkles className="w-4 h-4 text-teal-600 shrink-0" />
-                </label>
-
-              </div>
+                  <PaymentForm
+                    orderNumber={session.orderNumber}
+                    totalCents={session.totalCents}
+                    onConfirmingChange={(confirming) => {
+                      confirmingRef.current = confirming;
+                    }}
+                  />
+                </Elements>
+              ) : (
+                <div className="space-y-4">
+                  <p className="text-sm text-slate-600">
+                    Pay by card, Apple Pay, Google Pay or Afterpay. Your payment options appear once you continue.
+                  </p>
+                  <button
+                    onClick={startCheckout}
+                    disabled={processing}
+                    className="w-full bg-[#635BFF] hover:bg-[#5348E8] text-white font-black py-4 rounded-2xl flex items-center justify-center gap-2 shadow-lg shadow-[#635BFF]/25 transition-all disabled:opacity-50 text-base cursor-pointer"
+                  >
+                    {processing ? (
+                      <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                    ) : (
+                      <>
+                        <Lock className="w-4 h-4 stroke-[2.5]" />
+                        Continue to payment
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
 
               <div className="mt-5 p-3.5 bg-slate-50 rounded-2xl border border-slate-200/60 flex items-center gap-2.5 text-xs text-slate-500">
                 <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -397,21 +465,28 @@ function CheckoutContent() {
                     </div>
                   </div>
 
-                  {/* Pay with Stripe Button */}
-                  <button 
-                    onClick={handlePayment}
-                    disabled={processing}
-                    className="w-full bg-[#635BFF] hover:bg-[#5348E8] text-white font-black py-4 rounded-2xl flex items-center justify-center gap-2 shadow-lg shadow-[#635BFF]/25 transition-all disabled:opacity-50 text-base cursor-pointer hover:scale-[1.01]"
-                  >
-                    {processing ? (
-                      <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                    ) : (
-                      <>
-                        <Lock className="w-4 h-4 stroke-[2.5]" />
-                        Pay ${finalAmount.toFixed(2)} AUD with Stripe
-                      </>
-                    )}
-                  </button>
+                  {/* Before payment starts: continue button. After: the Pay button lives in the Stripe form. */}
+                  {session ? (
+                    <div className="p-3.5 rounded-2xl bg-[#635BFF]/5 border border-[#635BFF]/20 text-xs font-semibold text-slate-600 flex items-center gap-2.5">
+                      <Lock className="w-4 h-4 text-[#635BFF] shrink-0" />
+                      <span>Enter your payment details in the Stripe form to complete your order.</span>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={startCheckout}
+                      disabled={processing}
+                      className="w-full bg-[#635BFF] hover:bg-[#5348E8] text-white font-black py-4 rounded-2xl flex items-center justify-center gap-2 shadow-lg shadow-[#635BFF]/25 transition-all disabled:opacity-50 text-base cursor-pointer hover:scale-[1.01]"
+                    >
+                      {processing ? (
+                        <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                      ) : (
+                        <>
+                          <Lock className="w-4 h-4 stroke-[2.5]" />
+                          Continue to pay ${finalAmount.toFixed(2)} AUD
+                        </>
+                      )}
+                    </button>
+                  )}
 
                   <div className="mt-4 flex items-center justify-center gap-2 text-xs text-slate-400 font-semibold">
                     <ShieldCheck className="w-4 h-4 text-emerald-500" />
