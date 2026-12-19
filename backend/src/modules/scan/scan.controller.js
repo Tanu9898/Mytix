@@ -6,6 +6,7 @@ export const scanTicketHandler = asyncHandler(async (req, res) => {
     qrToken: req.body.qrToken,
     gate: req.body.gate || req.user.assignedGate || "Main Gate",
     deviceId: req.body.deviceId || "mobile-scanner",
+    eventId: req.body.eventId,
     userId: req.user.id,
     userRole: req.user.role,
     staffId: req.user.staffId,

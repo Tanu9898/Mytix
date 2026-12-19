@@ -47,7 +47,7 @@ async function verifyOrganiserEventAccess(userId, userRole, eventId, staffOrgani
 /**
  * Online turnstile scan execution with atomic CAS status update and scan telemetry.
  */
-export async function processOnlineScan({ qrToken, gate, deviceId, userId, userRole, staffId, staffOrganiserId, staffEventId }) {
+export async function processOnlineScan({ qrToken, gate, deviceId, eventId, userId, userRole, staffId, staffOrganiserId, staffEventId }) {
   const now = new Date();
 
   // 1. Offline cryptographic verification (Spot fakes instantly)
@@ -95,6 +95,19 @@ export async function processOnlineScan({ qrToken, gate, deviceId, userId, userR
       result: "INVALID",
       granted: false,
       message: "Ticket not found in platform database."
+    };
+  }
+
+  // A ticket for another event is refused before anything else, and is left untouched.
+  if (eventId && ticket.order.event.id !== eventId) {
+    await prisma.scanLog.create({
+      data: { ticketId: ticket.id, gate, deviceId, result: "WRONG_EVENT", scannedAt: now }
+    });
+    return {
+      result: "WRONG_EVENT",
+      granted: false,
+      attendeeName: ticket.attendeeName,
+      message: `This ticket is for ${ticket.order.event.title}, not the event selected on this scanner.`
     };
   }
 

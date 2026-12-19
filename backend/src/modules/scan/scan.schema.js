@@ -4,7 +4,9 @@ export const scanTicketSchema = {
   body: z.object({
     qrToken: z.string().min(10, "QR token is required."),
     gate: z.string().min(1, "Gate name or turnstile ID is required.").max(64),
-    deviceId: z.string().min(1, "Device ID is required.").max(128)
+    deviceId: z.string().min(1, "Device ID is required.").max(128),
+    // The event chosen on the scanner; a ticket for any other event is refused.
+    eventId: z.string().uuid("Invalid event ID format.").optional()
   })
 };
 

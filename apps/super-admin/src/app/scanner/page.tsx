@@ -16,6 +16,7 @@ import {
   DoorOpen,
   Camera,
   Check,
+  X,
 } from "lucide-react";
 import { useAuthStore, useAuthHydrated } from "@/store/useAuthStore";
 import api from "@/lib/api";
@@ -364,6 +365,11 @@ export default function MobileScannerPage() {
     }
   };
 
+  const dismissScanResult = () => {
+    setScanResult(null);
+    scanLockRef.current = false;
+  };
+
   // 3. Scan Execution & Result Handling (Online with Seamless Offline Fallback)
   const onQrCodeSuccess = async (decodedText: string) => {
     if (scanLockRef.current) return;
@@ -380,7 +386,8 @@ export default function MobileScannerPage() {
         const scanPromise = api.post("/scan", {
           qrToken: trimmedToken,
           gate: gateName,
-          deviceId: getDeviceId()
+          deviceId: getDeviceId(),
+          ...(selectedEventId ? { eventId: selectedEventId } : {})
         });
 
         const res = (await Promise.race([scanPromise, timeoutPromise])) as any;
@@ -416,10 +423,7 @@ export default function MobileScannerPage() {
 
           if (selectedEventId) loadStats(selectedEventId);
 
-          setTimeout(() => {
-            setScanResult(null);
-            scanLockRef.current = false;
-          }, 1800);
+          // The result stays on screen until staff close it.
         } else {
           if (soundEnabled) playGateSound("ERROR");
           if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
@@ -427,17 +431,19 @@ export default function MobileScannerPage() {
           setScanResult({
             status: data?.result === "ALREADY_USED" ? "ALREADY_USED" : "INVALID",
             granted: false,
-            title: data?.result === "ALREADY_USED" ? "ALREADY CHECKED IN" : "ENTRY DENIED",
+            title:
+              data?.result === "ALREADY_USED"
+                ? "ALREADY CHECKED IN"
+                : data?.result === "WRONG_EVENT"
+                  ? "WRONG EVENT"
+                  : "ENTRY DENIED",
             message: data?.message || "Invalid ticket or wrong event.",
             attendeeName: data?.attendeeName,
             previouslyUsedAt: data?.previouslyUsedAt,
             previouslyUsedGate: data?.previouslyUsedGate
           });
 
-          setTimeout(() => {
-            setScanResult(null);
-            scanLockRef.current = false;
-          }, 3000);
+          // The result stays on screen until staff close it.
         }
         return;
       } catch (err: any) {
@@ -462,10 +468,7 @@ export default function MobileScannerPage() {
             message: errMessage
           });
 
-          setTimeout(() => {
-            setScanResult(null);
-            scanLockRef.current = false;
-          }, 3000);
+          // The result stays on screen until staff close it.
           return;
         }
         // If network problem, seamlessly fall through to local offline verification
@@ -489,10 +492,7 @@ export default function MobileScannerPage() {
           message: "Ticket not found in local gate manifest. Check connection or event."
         });
 
-        setTimeout(() => {
-          setScanResult(null);
-          scanLockRef.current = false;
-        }, 3000);
+        // The result stays on screen until staff close it.
         return;
       }
 
@@ -514,10 +514,7 @@ export default function MobileScannerPage() {
           previouslyUsedGate: cachedTicket.usedGate
         });
 
-        setTimeout(() => {
-          setScanResult(null);
-          scanLockRef.current = false;
-        }, 3000);
+        // The result stays on screen until staff close it.
         return;
       }
 
@@ -551,10 +548,7 @@ export default function MobileScannerPage() {
         ticketType: "Valid Admission"
       });
 
-      setTimeout(() => {
-        setScanResult(null);
-        scanLockRef.current = false;
-      }, 1800);
+      // The result stays on screen until staff close it.
     } catch (offlineErr) {
       console.error("Offline scan error:", offlineErr);
       if (soundEnabled) playGateSound("ERROR");
@@ -564,10 +558,7 @@ export default function MobileScannerPage() {
         title: "SCAN ERROR",
         message: "Unable to process QR code."
       });
-      setTimeout(() => {
-        setScanResult(null);
-        scanLockRef.current = false;
-      }, 3000);
+      // The result stays on screen until staff close it.
     }
   };
 
@@ -841,12 +832,10 @@ export default function MobileScannerPage() {
 
               {/* Instant Scan Result Popup Banner (Tap-To-Dismiss for fast gate flow) */}
               {scanResult && (
-                <div 
-                  onClick={() => {
-                    setScanResult(null);
-                    scanLockRef.current = false;
-                  }}
-                  className={`absolute inset-0 z-20 flex flex-col items-center justify-center p-5 text-center cursor-pointer ${
+                <div
+                  role="alertdialog"
+                  aria-label={scanResult.title}
+                  className={`absolute inset-0 z-20 flex flex-col items-center justify-center p-5 text-center ${
                     scanResult.granted 
                       ? "bg-emerald-950/95 border-4 border-emerald-400" 
                       : scanResult.status === "ALREADY_USED"
@@ -854,6 +843,15 @@ export default function MobileScannerPage() {
                         : "bg-amber-950/95 border-4 border-amber-400"
                   }`}
                 >
+                  {/* Only staff close the result; it never disappears on its own or on a stray tap. */}
+                  <button
+                    type="button"
+                    onClick={dismissScanResult}
+                    aria-label="Close result"
+                    className="absolute top-3 right-3 w-11 h-11 rounded-full bg-black/40 border border-white/20 text-white flex items-center justify-center"
+                  >
+                    <X className="w-6 h-6" />
+                  </button>
                   <div className="space-y-2.5 max-w-xs">
                     {scanResult.granted ? (
                       <div className="w-16 h-16 rounded-full bg-emerald-500 text-slate-950 flex items-center justify-center mx-auto shadow-[0_0_30px_rgba(16,185,129,0.5)]">
@@ -894,9 +892,13 @@ export default function MobileScannerPage() {
                       {scanResult.message}
                     </p>
 
-                    <p className="text-[13px] font-semibold text-white/70 pt-2 underline decoration-dashed">
-                      Tap anywhere to scan next
-                    </p>
+                    <button
+                      type="button"
+                      onClick={dismissScanResult}
+                      className="mt-3 w-full py-3 rounded-xl bg-white text-slate-950 text-sm font-semibold"
+                    >
+                      Scan next
+                    </button>
                   </div>
                 </div>
               )}
