@@ -144,6 +144,13 @@ export async function createCheckoutSession(userId, { holdId, attendees = [] }, 
       },
       idempotencyKey
     });
+
+    if (paymentIntent?.id && order.stripePaymentIntentId !== paymentIntent.id) {
+      await prisma.order.update({
+        where: { id: order.id },
+        data: { stripePaymentIntentId: paymentIntent.id }
+      });
+    }
   } catch (err) {
     const isGatewayNotConfigured =
       err.code === "PAYMENT_GATEWAY_NOT_CONFIGURED" ||

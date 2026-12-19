@@ -58,27 +58,34 @@ export async function processStripeWebhook(rawBody, signature) {
     eventId: event.id
   });
 
-  switch (event.type) {
-    case "payment_intent.succeeded":
-      await fulfillOrderAfterPayment(event.data.object);
-      break;
+  try {
+    switch (event.type) {
+      case "payment_intent.succeeded":
+        await fulfillOrderAfterPayment(event.data.object);
+        break;
 
-    case "payment_intent.payment_failed":
-      await handleFailedPayment(event.data.object);
-      break;
+      case "payment_intent.payment_failed":
+        await handleFailedPayment(event.data.object);
+        break;
 
-    case "charge.refunded":
-      await handleExternalRefund(event.data.object);
-      break;
+      case "charge.refunded":
+        await handleExternalRefund(event.data.object);
+        break;
 
-    case "charge.dispute.created":
-      await handleDisputeCreated(event.data.object);
-      break;
+      case "charge.dispute.created":
+        await handleDisputeCreated(event.data.object);
+        break;
 
-    default:
-      logger.info("Unhandled Stripe webhook event type ignored", { type: event.type });
+      default:
+        logger.info("Unhandled Stripe webhook event type ignored", { type: event.type });
+    }
+  } catch (handlerErr) {
+    // Allow Stripe to retry transient errors instead of treating failed deliveries as duplicates
+    await prisma.webhookEvent
+      .deleteMany({ where: { stripeEventId: event.id } })
+      .catch(() => {});
+    throw handlerErr;
   }
-
 
   return { received: true };
 }

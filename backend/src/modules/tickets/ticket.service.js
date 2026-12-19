@@ -2,150 +2,231 @@ import crypto from "crypto";
 import { prisma } from "../../lib/prisma.js";
 import { generateSignedQrToken, getTicketQrToken, renderQrCodeDataUri } from "./qr.service.js";
 import { renderTicketHtml } from "./ticketHtml.service.js";
-import { sendOrderConfirmationNotification } from "../notifications/email.service.js";
+import { recordOutboxEvent, dispatchOutboxEvent } from "../jobs/outbox.service.js";
 import { logger } from "../../lib/logger.js";
 import { AppError } from "../../utils/errors.js";
+import { NonRetryableJobError } from "../../utils/jobErrors.js";
 
-/**
- * Generates tickets with Ed25519 signed QR codes for an order and triggers the confirmation email.
- */
-export async function generateTicketsForOrder(orderId, attendeesList = []) {
-  const order = await prisma.order.findUnique({
-    where: { id: orderId },
-    include: {
-      user: { select: { id: true, name: true, email: true } },
-      items: {
-        include: {
-          ticketType: true
-        }
-      },
-      event: {
-        include: {
-          venue: true
-        }
-      },
-      tickets: true
+function parseSeatFields(seatVal) {
+  let seatRow = null;
+  let seatNumber = null;
+  let sectionName = null;
+
+  if (typeof seatVal === "string") {
+    let rest = seatVal;
+    const colon = seatVal.indexOf(":");
+    if (colon !== -1) {
+      sectionName = seatVal.slice(0, colon);
+      rest = seatVal.slice(colon + 1);
     }
-  });
-
-  if (!order) {
-    logger.error("Order not found when generating tickets", { orderId });
-    throw new AppError("ORDER_NOT_FOUND", 404, `Order ${orderId} not found.`);
+    const parts = rest.split("-");
+    if (parts.length >= 2) {
+      seatNumber = parts[parts.length - 1];
+      seatRow = parts[parts.length - 2];
+      if (!sectionName && parts.length > 2) sectionName = parts.slice(0, -2).join("-");
+    }
+  } else if (seatVal && typeof seatVal === "object") {
+    seatRow = seatVal.row ? String(seatVal.row) : null;
+    seatNumber = seatVal.seatNumber?.toString() || seatVal.seat?.toString() || null;
+    sectionName = seatVal.section || null;
   }
 
-  // If tickets were already generated, avoid duplicate creation
-  if (order.tickets.length > 0) {
-    logger.info("Tickets already generated for order", { orderId, count: order.tickets.length });
-    return order.tickets;
-  }
+  return { seatRow, seatNumber, sectionName };
+}
 
-  const createdTickets = [];
+function buildExpectedTicketSlots(order, attendeesList = []) {
+  const slots = [];
   let attendeeIndex = 0;
 
-  for (const item of order.items) {
+  const sortedItems = [...order.items].sort((a, b) => a.id.localeCompare(b.id));
+  for (const item of sortedItems) {
     for (let i = 0; i < item.quantity; i++) {
-      const ticketId = crypto.randomUUID();
       const attendee = attendeesList[attendeeIndex] || {
         name: order.user.name,
         email: order.user.email
       };
       attendeeIndex++;
 
-      // The token is rebuilt later from these same values, so createdAt must equal issuedAt.
-      const issuedAt = new Date();
-      const { token, tokenHash } = generateSignedQrToken({
-        ticketId,
-        eventId: order.eventId,
-        orderId: order.id,
-        issuedAt
+      const seatVal = Array.isArray(item.selectedSeats) ? item.selectedSeats[i] : null;
+      const { seatRow, seatNumber, sectionName } = parseSeatFields(seatVal);
+
+      slots.push({
+        attendeeName: attendee.name || order.user.name,
+        attendeeEmail: attendee.email || order.user.email,
+        seatRow,
+        seatNumber,
+        sectionName
       });
-
-      let seatRow = null;
-      let seatNumber = null;
-      let sectionName = null;
-
-      if (Array.isArray(item.selectedSeats) && item.selectedSeats[i]) {
-        const seatVal = item.selectedSeats[i];
-        if (typeof seatVal === "string") {
-          // "Section:A-1" (web/mobile seat picker), "Section-A-1" or "A-1"
-          let rest = seatVal;
-          const colon = seatVal.indexOf(":");
-          if (colon !== -1) {
-            sectionName = seatVal.slice(0, colon);
-            rest = seatVal.slice(colon + 1);
-          }
-          const parts = rest.split("-");
-          if (parts.length >= 2) {
-            seatNumber = parts[parts.length - 1];
-            seatRow = parts[parts.length - 2];
-            if (!sectionName && parts.length > 2) sectionName = parts.slice(0, -2).join("-");
-          }
-        } else if (typeof seatVal === "object") {
-          seatRow = seatVal.row || null;
-          seatNumber = seatVal.seatNumber?.toString() || seatVal.seat?.toString() || null;
-          sectionName = seatVal.section || null;
-        }
-      }
-
-      const ticket = await prisma.ticket.create({
-        data: {
-          id: ticketId,
-          orderId: order.id,
-          attendeeName: attendee.name,
-          attendeeEmail: attendee.email,
-          qrTokenHash: tokenHash,
-          createdAt: issuedAt,
-          seatRow,
-          seatNumber,
-          sectionName,
-          status: "VALID"
-        }
-      });
-
-      createdTickets.push({ ...ticket, token });
     }
   }
 
-  logger.info("Successfully generated tickets for order", {
-    orderId: order.id,
-    orderNumber: order.orderNumber,
-    ticketsCreated: createdTickets.length
+  return slots;
+}
+
+/**
+ * Atomically and idempotently generates missing Ed25519 signed QR tickets for a PAID order,
+ * and records an OutboxEvent for asynchronous order confirmation email delivery.
+ */
+export async function generateTicketsForOrder(
+  orderId,
+  attendeesList = [],
+  { db = prisma, outboxDispatchFn = dispatchOutboxEvent } = {}
+) {
+  if (!orderId || typeof orderId !== "string") {
+    throw new NonRetryableJobError("Missing orderId in ticket.generate payload.", "INVALID_JOB_PAYLOAD");
+  }
+
+  const txResult = await db.$transaction(async (tx) => {
+    // Raw SQL FOR UPDATE serializes concurrent ticket.generate workers/recovery jobs for the same order,
+    // which Prisma ORM cannot express natively without risking duplicate ticket generation.
+    // eslint-disable-next-line no-restricted-syntax -- Row-level FOR UPDATE lock cannot be expressed via Prisma ORM
+    await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId}::uuid FOR UPDATE`;
+
+    const order = await tx.order.findUnique({
+      where: { id: orderId },
+      include: {
+        user: { select: { id: true, name: true, email: true } },
+        items: { include: { ticketType: true } },
+        event: { include: { venue: true } },
+        tickets: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] }
+      }
+    });
+
+    if (!order) {
+      throw new NonRetryableJobError(`Order ${orderId} not found.`, "ORDER_NOT_FOUND");
+    }
+
+    if (order.status !== "PAID") {
+      logger.warn("Skipping ticket generation because order is not in PAID status", {
+        orderId: order.id,
+        status: order.status
+      });
+      return { tickets: order.tickets, newlyCreatedCount: 0, outboxEventId: null };
+    }
+
+    const expectedSlots = buildExpectedTicketSlots(order, attendeesList);
+    const expectedTotal = expectedSlots.length;
+    const existingTickets = order.tickets || [];
+
+    const missingCount = Math.max(0, expectedTotal - existingTickets.length);
+    const newlyCreated = [];
+
+    if (missingCount > 0) {
+      // Match already-created reserved seats first so partial recovery never duplicates a seat
+      const remainingExisting = [...existingTickets];
+      const missingSlots = [];
+
+      for (const slot of expectedSlots) {
+        if (slot.seatRow && slot.seatNumber) {
+          const matchIdx = remainingExisting.findIndex(
+            (t) =>
+              t.seatRow === slot.seatRow &&
+              t.seatNumber === slot.seatNumber &&
+              (!slot.sectionName || !t.sectionName || t.sectionName === slot.sectionName)
+          );
+          if (matchIdx !== -1) {
+            remainingExisting.splice(matchIdx, 1);
+            continue;
+          }
+        }
+        missingSlots.push(slot);
+      }
+
+      const slotsToCreate =
+        missingSlots.length === missingCount
+          ? missingSlots
+          : expectedSlots.slice(existingTickets.length);
+
+      for (const slot of slotsToCreate) {
+        const ticketId = crypto.randomUUID();
+        // The token is rebuilt later from these same values, so createdAt must equal issuedAt.
+        const issuedAt = new Date();
+        const { tokenHash } = generateSignedQrToken({
+          ticketId,
+          eventId: order.eventId,
+          orderId: order.id,
+          issuedAt
+        });
+
+        const ticket = await tx.ticket.create({
+          data: {
+            id: ticketId,
+            orderId: order.id,
+            attendeeName: slot.attendeeName,
+            attendeeEmail: slot.attendeeEmail,
+            qrTokenHash: tokenHash,
+            createdAt: issuedAt,
+            seatRow: slot.seatRow,
+            seatNumber: slot.seatNumber,
+            sectionName: slot.sectionName,
+            status: "VALID"
+          }
+        });
+        newlyCreated.push(ticket);
+      }
+
+      logger.info("Successfully generated tickets for order", {
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        newlyCreatedCount: newlyCreated.length,
+        totalTickets: existingTickets.length + newlyCreated.length,
+        expectedTotal
+      });
+    } else {
+      logger.info("All expected tickets already exist for order, preserving idempotently", {
+        orderId: order.id,
+        totalTickets: existingTickets.length
+      });
+    }
+
+    let outboxEventId = null;
+    if (expectedTotal > 0 && !order.confirmationEmailSentAt) {
+      const existingOutbox = await tx.outboxEvent.findFirst({
+        where: {
+          aggregateType: "Order",
+          aggregateId: order.id,
+          queueName: "email.send",
+          status: { in: ["PENDING", "PROCESSING"] }
+        },
+        select: { id: true }
+      });
+
+      if (!existingOutbox) {
+        const outboxRecord = await recordOutboxEvent(tx, {
+          aggregateType: "Order",
+          aggregateId: order.id,
+          queueName: "email.send",
+          payload: {
+            type: "ORDER_CONFIRMATION",
+            orderId: order.id
+          },
+          jobOptions: {
+            singletonKey: `order-confirm:${order.id}`,
+            singletonSeconds: 300
+          }
+        });
+        outboxEventId = outboxRecord.id;
+      }
+    }
+
+    return {
+      tickets: [...existingTickets, ...newlyCreated],
+      newlyCreatedCount: newlyCreated.length,
+      outboxEventId
+    };
   });
 
-  // Dispatch transactional order confirmation email
-  try {
-    const eventDateFormatted = new Intl.DateTimeFormat("en-AU", {
-      dateStyle: "full",
-      timeStyle: "short",
-      timeZone: "Australia/Sydney"
-    }).format(order.event.startsAt);
-
-    // e.g. "VIP" or "VIP + Standard" when one booking has several categories
-    const firstTierName =
-      Array.from(new Set(order.items.map((i) => i.ticketType?.name).filter(Boolean))).join(" + ") || "General Admission";
-    const totalAud = (order.totalCents / 100).toFixed(2);
-    const viewTicketsUrl = `${process.env.FRONTEND_URL || "http://localhost:3000"}/me/tickets`;
-
-    await sendOrderConfirmationNotification({
-      recipientEmail: order.user.email,
-      attendeeName: order.user.name,
-      orderNumber: order.orderNumber,
-      eventTitle: order.event.title,
-      venueName: order.event.venue.name,
-      eventDate: eventDateFormatted,
-      ticketTypeName: firstTierName,
-      quantity: createdTickets.length,
-      totalAud,
-      viewTicketsUrl
-    });
-  } catch (emailErr) {
-    logger.error("Failed to send order confirmation email", {
-      orderId: order.id,
-      error: emailErr.message
+  if (txResult.outboxEventId && typeof outboxDispatchFn === "function") {
+    await outboxDispatchFn(txResult.outboxEventId).catch((err) => {
+      logger.warn("Immediate outbox dispatch for order confirmation deferred to relay", {
+        orderId,
+        outboxEventId: txResult.outboxEventId,
+        error: err.message
+      });
     });
   }
 
-  return createdTickets;
+  return txResult.tickets;
 }
 
 /**

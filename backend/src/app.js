@@ -10,6 +10,9 @@ import { errorHandler } from "./middleware/errorHandler.js";
 import apiRoutes from "./routes.js";
 import { webhookRouter } from "./modules/webhooks/webhook.routes.js";
 import { env } from "./config/env.js";
+import { prisma } from "./lib/prisma.js";
+import { getWorkerHealth } from "./worker.js";
+import { getBossStatus } from "./lib/pgboss.js";
 
 const app = express();
 
@@ -60,11 +63,50 @@ app.use(cookieParser());
 // 3. Structured Request Logging
 app.use(requestLogger);
 
-// 4. API Documentation & Health Check
+// 4. API Documentation & Health Checks
 app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
-app.get("/health", (_req, res) => {
-  res.status(200).json({ status: "healthy", timestamp: new Date().toISOString() });
+
+app.get("/health/live", (_req, res) => {
+  res.status(200).json({ status: "alive", timestamp: new Date().toISOString() });
 });
+
+async function handleReadinessCheck(_req, res) {
+  let dbHealthy = false;
+  try {
+    await prisma.platformSettings.findFirst({ select: { key: true } });
+    dbHealthy = true;
+  } catch {
+    dbHealthy = false;
+  }
+
+  const workerHealth = getWorkerHealth();
+  const bossStatus = getBossStatus();
+  const workerOk = !workerHealth.enabled || workerHealth.running || workerHealth.starting;
+  const overallHealthy = dbHealthy && workerOk;
+
+  res.status(overallHealthy ? 200 : 503).json({
+    status: overallHealthy ? "healthy" : "unhealthy",
+    db: dbHealthy ? "up" : "down",
+    worker: {
+      mode: workerHealth.enabled ? "in-process" : "external",
+      status: !workerHealth.enabled
+        ? "external"
+        : workerHealth.running
+          ? "up"
+          : workerHealth.starting
+            ? "starting"
+            : "down",
+      activeJobs: workerHealth.activeJobs
+    },
+    queue: {
+      started: bossStatus.started
+    },
+    timestamp: new Date().toISOString()
+  });
+}
+
+app.get("/health", handleReadinessCheck);
+app.get("/health/ready", handleReadinessCheck);
 
 // 5. Mount API v1 Routes
 app.use("/api/v1", apiRoutes);

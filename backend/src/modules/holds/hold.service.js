@@ -485,8 +485,12 @@ export async function getHoldById(holdId, userId, userRole) {
   };
 }
 
-export async function releaseHoldIfActive(holdId, targetStatus = "EXPIRED") {
-  return prisma.$transaction(async (tx) => {
+export async function releaseHoldIfActive(holdId, targetStatus = "EXPIRED", { db = prisma } = {}) {
+  return db.$transaction(async (tx) => {
+    // Row lock guarantees serialized state transitions with concurrent checkout/fulfillment
+    // eslint-disable-next-line no-restricted-syntax -- Row-level FOR UPDATE lock cannot be expressed via Prisma ORM
+    await tx.$queryRaw`SELECT id FROM inventory_holds WHERE id = ${holdId}::uuid FOR UPDATE`;
+
     const hold = await tx.inventoryHold.findUnique({
       where: { id: holdId },
       include: {

@@ -1,7 +1,9 @@
 import { prisma } from "../../lib/prisma.js";
-import { pgboss } from "../../lib/pgboss.js";
+import { logger } from "../../lib/logger.js";
+import { recordOutboxEvent, dispatchOutboxEvent } from "../jobs/outbox.service.js";
+import { encryptResetToken } from "../../utils/tokenCipher.js";
 import { hashPassword, verifyPassword, generateSecureToken, hashToken } from "./password.service.js";
-import { generateAccessToken, createRefreshToken, rotateRefreshToken, revokeAllUserTokens } from "./token.service.js";
+import { generateAccessToken, createRefreshToken, rotateRefreshToken } from "./token.service.js";
 import { authenticateWithGoogle } from "./googleAuth.service.js";
 import { AppError } from "../../utils/errors.js";
 import { PASSWORD_RESET_EXPIRATION_MINUTES } from "../../config/constants.js";
@@ -17,25 +19,37 @@ export async function registerUser({ email, name, password, phone, isMobile = fa
 
   const passwordHash = await hashPassword(password);
 
-  const user = await prisma.user.create({
-    data: {
-      email,
-      name,
-      phone,
-      passwordHash,
-      role: "USER"
-    }
+  const { user, outboxId } = await prisma.$transaction(async (tx) => {
+    const createdUser = await tx.user.create({
+      data: {
+        email,
+        name,
+        phone,
+        passwordHash,
+        role: "USER"
+      }
+    });
+
+    const outbox = await recordOutboxEvent(tx, {
+      aggregateType: "User",
+      aggregateId: createdUser.id,
+      queueName: "email.send",
+      payload: {
+        type: "WELCOME",
+        recipientEmail: createdUser.email,
+        recipientName: createdUser.name
+      }
+    });
+
+    return { user: createdUser, outboxId: outbox.id };
   });
 
   const accessToken = generateAccessToken(user, { isMobile });
   const { rawToken: refreshToken } = await createRefreshToken(user.id);
 
-  // Enqueue welcome email job
-  await pgboss.send("email.send", {
-    type: "WELCOME",
-    recipientEmail: user.email,
-    recipientName: user.name
-  }).catch(() => {});
+  await dispatchOutboxEvent(outboxId).catch((err) =>
+    logger.warn("Immediate welcome email dispatch deferred to outbox relay", { userId: user.id, error: err.message })
+  );
 
   return { user, accessToken, refreshToken };
 }
@@ -129,11 +143,19 @@ export async function loginWithGoogle({ idToken, isMobile = false }) {
   const { rawToken: refreshToken } = await createRefreshToken(user.id);
 
   if (isNewUser) {
-    await pgboss.send("email.send", {
-      type: "WELCOME",
-      recipientEmail: user.email,
-      recipientName: user.name
-    }).catch(() => {});
+    const outbox = await recordOutboxEvent(prisma, {
+      aggregateType: "User",
+      aggregateId: user.id,
+      queueName: "email.send",
+      payload: {
+        type: "WELCOME",
+        recipientEmail: user.email,
+        recipientName: user.name
+      }
+    });
+    await dispatchOutboxEvent(outbox.id).catch((err) =>
+      logger.warn("Immediate Google welcome email dispatch deferred to outbox relay", { userId: user.id, error: err.message })
+    );
   }
 
   return { user, accessToken, refreshToken };
@@ -170,31 +192,50 @@ export async function requestPasswordReset(email) {
     return { message: "If an account with that email exists, a password reset link has been sent." };
   }
 
-  // Invalidate any previously unused reset tokens
-  await prisma.passwordReset.updateMany({
-    where: { userId: user.id, usedAt: null },
-    data: { usedAt: new Date() }
-  });
-
   const rawResetToken = generateSecureToken(32);
   const tokenHash = hashToken(rawResetToken);
   const expiresAt = new Date(Date.now() + PASSWORD_RESET_EXPIRATION_MINUTES * 60 * 1000);
+  // Encrypt reset token before persisting inside outbox_events / pgboss.job so raw credentials are never stored in DB
+  const encryptedResetToken = encryptResetToken(rawResetToken);
 
-  await prisma.passwordReset.create({
-    data: {
-      userId: user.id,
-      tokenHash,
-      expiresAt
-    }
+  const outboxId = await prisma.$transaction(async (tx) => {
+    // Invalidate any previously unused reset tokens atomically with creating the new one
+    await tx.passwordReset.updateMany({
+      where: { userId: user.id, usedAt: null },
+      data: { usedAt: new Date() }
+    });
+
+    const resetRecord = await tx.passwordReset.create({
+      data: {
+        userId: user.id,
+        tokenHash,
+        expiresAt
+      }
+    });
+
+    const outbox = await recordOutboxEvent(tx, {
+      aggregateType: "PasswordReset",
+      aggregateId: resetRecord.id,
+      queueName: "email.send",
+      payload: {
+        type: "PASSWORD_RESET",
+        recipientEmail: user.email,
+        recipientName: user.name,
+        resetRecordId: resetRecord.id,
+        encryptedResetToken
+      },
+      jobOptions: {
+        retentionMinutes: 5,
+        expireInSeconds: PASSWORD_RESET_EXPIRATION_MINUTES * 60
+      }
+    });
+
+    return outbox.id;
   });
 
-  // Enqueue reset email job
-  await pgboss.send("email.send", {
-    type: "PASSWORD_RESET",
-    recipientEmail: user.email,
-    recipientName: user.name,
-    resetToken: rawResetToken
-  }).catch(() => {});
+  await dispatchOutboxEvent(outboxId).catch((err) =>
+    logger.warn("Immediate password reset email dispatch deferred to outbox relay", { userId: user.id, error: err.message })
+  );
 
   return { message: "If an account with that email exists, a password reset link has been sent." };
 }
@@ -221,7 +262,7 @@ export async function executePasswordReset(rawToken, newPassword) {
 
   const passwordHash = await hashPassword(newPassword);
 
-  await prisma.$transaction(async (tx) => {
+  const outboxId = await prisma.$transaction(async (tx) => {
     // 1. Update user password
     await tx.user.update({
       where: { id: resetRecord.userId },
@@ -239,14 +280,27 @@ export async function executePasswordReset(rawToken, newPassword) {
       where: { userId: resetRecord.userId, revokedAt: null },
       data: { revokedAt: new Date() }
     });
+
+    const outbox = await recordOutboxEvent(tx, {
+      aggregateType: "User",
+      aggregateId: resetRecord.userId,
+      queueName: "email.send",
+      payload: {
+        type: "PASSWORD_CHANGED",
+        recipientEmail: resetRecord.user.email,
+        recipientName: resetRecord.user.name
+      }
+    });
+
+    return outbox.id;
   });
 
-  // Enqueue security notice email
-  await pgboss.send("email.send", {
-    type: "PASSWORD_CHANGED",
-    recipientEmail: resetRecord.user.email,
-    recipientName: resetRecord.user.name
-  }).catch(() => {});
+  await dispatchOutboxEvent(outboxId).catch((err) =>
+    logger.warn("Immediate password changed email dispatch deferred to outbox relay", {
+      userId: resetRecord.userId,
+      error: err.message
+    })
+  );
 
   return { message: "Password has been successfully reset. Please log in with your new password." };
 }

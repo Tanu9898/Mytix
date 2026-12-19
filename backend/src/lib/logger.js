@@ -5,13 +5,22 @@ const sensitiveKeys = new Set([
   "passwordHash",
   "token",
   "tokenHash",
+  "resetToken",
+  "rawResetToken",
+  "encryptedResetToken",
+  "resetUrl",
+  "refreshToken",
+  "accessToken",
+  "clientSecret",
+  "apiKey",
   "secret",
   "authorization",
   "cookie",
   "cardNumber",
   "cvv",
   "qrToken",
-  "qrTokenHash"
+  "qrTokenHash",
+  "attendees"
 ]);
 
 function redactSensitiveData(obj) {
@@ -32,6 +41,9 @@ function redactSensitiveData(obj) {
     } else {
       redacted[key] = value;
     }
+  }
+  for (const sym of Object.getOwnPropertySymbols(obj)) {
+    redacted[sym] = obj[sym];
   }
   return redacted;
 }

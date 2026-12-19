@@ -26,6 +26,12 @@ const envSchema = z.object({
   CACHE_CATALOG_SECONDS: z.coerce.number().int().nonnegative().default(15),
   CACHE_STATIC_PAGES_SECONDS: z.coerce.number().int().nonnegative().default(30),
   MAX_FILE_SIZE_MB: z.coerce.number().int().positive().default(5),
+  ENABLE_IN_PROCESS_WORKER: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
+  PGBOSS_POOL_MAX: z.coerce.number().int().positive().max(50).default(5),
+  PGBOSS_MONITOR_INTERVAL_SECONDS: z.coerce.number().int().nonnegative().default(60),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   SUPABASE_URL: z.string().optional(),

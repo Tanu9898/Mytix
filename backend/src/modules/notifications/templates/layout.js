@@ -1,4 +1,17 @@
 /**
+ * Escapes HTML special characters to prevent markup injection in email templates.
+ */
+export function escapeHtml(value) {
+  if (value == null) return "";
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+/**
  * Base email layout wrapper providing responsive typography, clean dark/light styling, and brand footer.
  */
 export function wrapEmailLayout({ title, content, preheader = "" }) {

@@ -1,19 +1,33 @@
 import { prisma } from "../../lib/prisma.js";
-import { pgboss } from "../../lib/pgboss.js";
+import { recordOutboxEvent, dispatchOutboxEvent } from "../jobs/outbox.service.js";
+import { deleteCached } from "../../lib/cache.js";
 import { logger } from "../../lib/logger.js";
 import { AppError } from "../../utils/errors.js";
 
+class InventoryUnavailableForFulfillmentError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "InventoryUnavailableForFulfillmentError";
+  }
+}
+
 /**
  * Executes the atomic Order Fulfillment Saga once Stripe confirms payment.
- * Runs in a single Prisma transaction:
- * 1. Order status -> PAID
- * 2. InventoryHold status -> CONVERTED
- * 3. TicketType.sold -> increment
- * 4. Create Payment record
- * 5. Write double-entry LedgerEntry rows (SALE, BUYER_FEE, STRIPE_FEE)
- * 6. Enqueue ticket generation & order confirmation email
+ * Runs in a single Prisma transaction with row-level locking:
+ * 1. Lock Order row (FOR UPDATE) & verify idempotency
+ * 2. Lock InventoryHold(s) & validate/convert ACTIVE holds or atomically reacquire expired inventory
+ * 3. Update TicketType.sold (and available if reacquired)
+ * 4. Order status -> PAID
+ * 5. Create Payment record & double-entry LedgerEntry rows
+ * 6. Record OutboxEvent for ticket.generate
+ *
+ * If payment succeeded after hold expiry and inventory is sold out, routes to safe refund recovery
+ * instead of overselling.
  */
-export async function fulfillOrderAfterPayment(paymentIntent) {
+export async function fulfillOrderAfterPayment(
+  paymentIntent,
+  { db = prisma, outboxDispatchFn = dispatchOutboxEvent } = {}
+) {
   const { orderId, attendees: rawAttendees } = paymentIntent.metadata || {};
 
   if (!orderId) {
@@ -21,131 +35,6 @@ export async function fulfillOrderAfterPayment(paymentIntent) {
     throw new AppError("INVALID_METADATA", 400, "Missing orderId in payment metadata.");
   }
 
-  const order = await prisma.order.findUnique({
-    where: { id: orderId },
-    include: {
-      hold: true,
-      items: {
-        include: {
-          ticketType: true
-        }
-      },
-      event: {
-        select: {
-          id: true,
-          organiserId: true,
-          title: true
-        }
-      }
-    }
-  });
-
-  if (!order) {
-    logger.error("Order not found during payment fulfillment", { orderId });
-    throw new AppError("ORDER_NOT_FOUND", 404, `Order ${orderId} not found.`);
-  }
-
-  if (order.status === "PAID") {
-    logger.info("Order is already marked PAID, skipping redundant fulfillment", { orderId });
-    return order;
-  }
-
-  // Parse actual Stripe fee if available from balance transaction, or compute estimated domestic rate
-  const stripeFeeCents = paymentIntent.charges?.data?.[0]?.balance_transaction?.fee ||
-    Math.round(order.totalCents * 0.017 + 30);
-  const netCents = order.totalCents - stripeFeeCents;
-  const cardCountry = paymentIntent.charges?.data?.[0]?.payment_method_details?.card?.country || "AU";
-
-  const updatedOrder = await prisma.$transaction(async (tx) => {
-    // 1. Mark Order as PAID
-    const paidOrder = await tx.order.update({
-      where: { id: order.id },
-      data: { status: "PAID" }
-    });
-
-    // 2. Mark the booking's InventoryHold(s) as CONVERTED (a booking can span several categories)
-    if (order.holdId) {
-      const primaryHold = await tx.inventoryHold.findUnique({
-        where: { id: order.holdId },
-        select: { groupId: true }
-      });
-      await tx.inventoryHold.updateMany({
-        where: primaryHold?.groupId
-          ? { groupId: primaryHold.groupId, status: "ACTIVE" }
-          : { id: order.holdId, status: "ACTIVE" },
-        data: { status: "CONVERTED" }
-      });
-    }
-
-    // 3. Increment sold count for each ticket type in order items
-    for (const item of order.items) {
-      await tx.ticketType.update({
-        where: { id: item.ticketTypeId },
-        data: {
-          sold: { increment: item.quantity }
-        }
-      });
-    }
-
-    // 4. Create Payment record
-    await tx.payment.create({
-      data: {
-        orderId: order.id,
-        stripePaymentIntentId: paymentIntent.id,
-        amountCents: paymentIntent.amount,
-        stripeFeeCents,
-        netCents,
-        cardCountry,
-        status: "SUCCEEDED"
-      }
-    });
-
-    // 5. Write double-entry financial ledger lines
-    // Line A: Ticket face value earned by the organiser
-    await tx.ledgerEntry.create({
-      data: {
-        organiserId: order.event.organiserId,
-        eventId: order.eventId,
-        orderId: order.id,
-        type: "SALE",
-        amountCents: order.ticketTotalCents
-      }
-    });
-
-    // Line B: Buyer surcharge fee collected
-    if (order.buyerFeeCents > 0) {
-      await tx.ledgerEntry.create({
-        data: {
-          organiserId: order.event.organiserId,
-          eventId: order.eventId,
-          orderId: order.id,
-          type: "BUYER_FEE",
-          amountCents: order.buyerFeeCents
-        }
-      });
-    }
-
-    // Line C: Stripe processing fee deduction (negative balance line)
-    await tx.ledgerEntry.create({
-      data: {
-        organiserId: order.event.organiserId,
-        eventId: order.eventId,
-        orderId: order.id,
-        type: "STRIPE_FEE",
-        amountCents: -stripeFeeCents
-      }
-    });
-
-    return paidOrder;
-  });
-
-  logger.info("Order fulfillment transaction committed successfully", {
-    orderId: updatedOrder.id,
-    orderNumber: updatedOrder.orderNumber,
-    totalCents: updatedOrder.totalCents
-  });
-
-  // Parse attendees list from metadata for ticket generation
   let attendeesList = [];
   try {
     if (rawAttendees) {
@@ -155,20 +44,332 @@ export async function fulfillOrderAfterPayment(paymentIntent) {
     logger.warn("Could not parse attendees from payment metadata", { error: err.message });
   }
 
-  // 6. Enqueue background jobs for Ticket Generation and Email Notification
+  let txOutcome;
   try {
-    await pgboss.send("ticket.generate", {
-      orderId: updatedOrder.id,
-      attendees: attendeesList
+    txOutcome = await db.$transaction(async (tx) => {
+      // Raw SQL FOR UPDATE serializes webhook delivery, payment reconciliation, and duplicate calls.
+      // eslint-disable-next-line no-restricted-syntax -- Row-level FOR UPDATE lock cannot be expressed via Prisma ORM
+      await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId}::uuid FOR UPDATE`;
+
+      const order = await tx.order.findUnique({
+        where: { id: orderId },
+        include: {
+          hold: true,
+          payment: true,
+          items: { include: { ticketType: true } },
+          event: { select: { id: true, organiserId: true, title: true, slug: true, status: true } }
+        }
+      });
+
+      if (!order) {
+        logger.error("Order not found during payment fulfillment", { orderId });
+        throw new AppError("ORDER_NOT_FOUND", 404, `Order ${orderId} not found.`);
+      }
+
+      if (order.status === "PAID" || order.status === "REFUNDED" || order.status === "CANCELLED" || order.payment) {
+        logger.info("Order already fulfilled or terminated, skipping duplicate fulfillment", {
+          orderId,
+          status: order.status
+        });
+        return { order, alreadyProcessed: true, outboxEventId: null };
+      }
+
+      if (order.event.status === "CANCELLED") {
+        throw new InventoryUnavailableForFulfillmentError("Event was cancelled before payment fulfillment completed.");
+      }
+
+      // Lock all holds in the booking in deterministic order to preserve deadlock-free ordering (holds -> ticket_types)
+      let holds = [];
+      if (order.holdId) {
+        const primaryHold = await tx.inventoryHold.findUnique({
+          where: { id: order.holdId },
+          select: { id: true, groupId: true }
+        });
+
+        if (primaryHold?.groupId) {
+          // eslint-disable-next-line no-restricted-syntax -- Row-level FOR UPDATE lock cannot be expressed via Prisma ORM
+          await tx.$queryRaw`SELECT id FROM inventory_holds WHERE group_id = ${primaryHold.groupId}::uuid ORDER BY id ASC FOR UPDATE`;
+          holds = await tx.inventoryHold.findMany({
+            where: { groupId: primaryHold.groupId },
+            orderBy: { id: "asc" }
+          });
+        } else if (primaryHold) {
+          // eslint-disable-next-line no-restricted-syntax -- Row-level FOR UPDATE lock cannot be expressed via Prisma ORM
+          await tx.$queryRaw`SELECT id FROM inventory_holds WHERE id = ${primaryHold.id}::uuid FOR UPDATE`;
+          const single = await tx.inventoryHold.findUnique({ where: { id: primaryHold.id } });
+          if (single) holds = [single];
+        }
+      }
+
+      const holdByTicketType = new Map();
+      for (const h of holds) {
+        holdByTicketType.set(h.ticketTypeId, h);
+      }
+
+      // Verify & secure inventory per order item
+      for (const item of order.items) {
+        const linkedHold = holdByTicketType.get(item.ticketTypeId);
+
+        if (linkedHold && linkedHold.status === "ACTIVE") {
+          const converted = await tx.inventoryHold.updateMany({
+            where: { id: linkedHold.id, status: "ACTIVE" },
+            data: { status: "CONVERTED" }
+          });
+
+          if (converted.count !== 1) {
+            throw new InventoryUnavailableForFulfillmentError(`Hold ${linkedHold.id} changed state concurrently.`);
+          }
+
+          // Inventory was already reserved (available decremented) on hold creation
+          await tx.ticketType.update({
+            where: { id: item.ticketTypeId },
+            data: { sold: { increment: item.quantity } }
+          });
+        } else if (linkedHold && linkedHold.status === "CONVERTED") {
+          // Hold already converted for this order
+          await tx.ticketType.update({
+            where: { id: item.ticketTypeId },
+            data: { sold: { increment: item.quantity } }
+          });
+        } else {
+          // Hold already EXPIRED or RELEASED (or missing): never mutate EXPIRED -> CONVERTED;
+          // atomically reacquire capacity from TicketType.available instead.
+          const reacquire = await tx.ticketType.updateMany({
+            where: {
+              id: item.ticketTypeId,
+              available: { gte: item.quantity }
+            },
+            data: {
+              available: { decrement: item.quantity },
+              sold: { increment: item.quantity }
+            }
+          });
+
+          if (reacquire.count === 0) {
+            throw new InventoryUnavailableForFulfillmentError(
+              `Insufficient remaining inventory for ticket type ${item.ticketTypeId} after hold expiry.`
+            );
+          }
+
+          logger.warn("Reacquired inventory after hold expiry for late-arriving Stripe payment", {
+            orderId: order.id,
+            ticketTypeId: item.ticketTypeId,
+            quantity: item.quantity,
+            previousHoldStatus: linkedHold?.status || "NONE"
+          });
+        }
+      }
+
+      const stripeFeeCents =
+        paymentIntent.charges?.data?.[0]?.balance_transaction?.fee ||
+        Math.round(order.totalCents * 0.017 + 30);
+      const netCents = order.totalCents - stripeFeeCents;
+      const cardCountry = paymentIntent.charges?.data?.[0]?.payment_method_details?.card?.country || "AU";
+
+      const paidOrder = await tx.order.update({
+        where: { id: order.id },
+        data: {
+          status: "PAID",
+          stripePaymentIntentId: paymentIntent.id
+        }
+      });
+
+      await tx.payment.create({
+        data: {
+          orderId: order.id,
+          stripePaymentIntentId: paymentIntent.id,
+          amountCents: paymentIntent.amount ?? order.totalCents,
+          stripeFeeCents,
+          netCents,
+          cardCountry,
+          status: "SUCCEEDED"
+        }
+      });
+
+      await tx.ledgerEntry.create({
+        data: {
+          organiserId: order.event.organiserId,
+          eventId: order.eventId,
+          orderId: order.id,
+          type: "SALE",
+          amountCents: order.ticketTotalCents
+        }
+      });
+
+      if (order.buyerFeeCents > 0) {
+        await tx.ledgerEntry.create({
+          data: {
+            organiserId: order.event.organiserId,
+            eventId: order.eventId,
+            orderId: order.id,
+            type: "BUYER_FEE",
+            amountCents: order.buyerFeeCents
+          }
+        });
+      }
+
+      await tx.ledgerEntry.create({
+        data: {
+          organiserId: order.event.organiserId,
+          eventId: order.eventId,
+          orderId: order.id,
+          type: "STRIPE_FEE",
+          amountCents: -stripeFeeCents
+        }
+      });
+
+      const outboxRecord = await recordOutboxEvent(tx, {
+        aggregateType: "Order",
+        aggregateId: order.id,
+        queueName: "ticket.generate",
+        payload: {
+          orderId: order.id,
+          attendees: attendeesList
+        },
+        jobOptions: {
+          singletonKey: order.id
+        }
+      });
+
+      if (order.event?.slug) {
+        deleteCached(`availability:${order.event.slug}`);
+      }
+
+      return {
+        order: paidOrder,
+        alreadyProcessed: false,
+        outboxEventId: outboxRecord.id
+      };
     });
   } catch (err) {
-    logger.error("Failed to enqueue ticket.generate job", {
-      orderId: updatedOrder.id,
-      error: err.message
+    if (err instanceof InventoryUnavailableForFulfillmentError) {
+      logger.error("Stripe payment succeeded but inventory could not be secured; routing order to refund recovery", {
+        orderId,
+        paymentIntentId: paymentIntent.id,
+        reason: err.message
+      });
+
+      const recoveryOutcome = await db.$transaction(async (tx) => {
+        // eslint-disable-next-line no-restricted-syntax -- Row-level FOR UPDATE lock cannot be expressed via Prisma ORM
+        await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId}::uuid FOR UPDATE`;
+
+        const order = await tx.order.findUnique({
+          where: { id: orderId },
+          include: { payment: true, refund: true }
+        });
+
+        if (!order || order.status === "PAID" || order.status === "REFUNDED" || order.status === "CANCELLED") {
+          return { order, outboxEventId: null };
+        }
+
+        const paidAmountCents = paymentIntent.amount ?? order.totalCents;
+        const stripeFeeCents = Math.round(paidAmountCents * 0.017 + 30);
+
+        const updatedOrder = await tx.order.update({
+          where: { id: order.id },
+          data: {
+            status: "CANCELLED",
+            refundRecoveryRequired: true,
+            stripePaymentIntentId: paymentIntent.id
+          }
+        });
+
+        const paymentRecord =
+          order.payment ||
+          (await tx.payment.create({
+            data: {
+              orderId: order.id,
+              stripePaymentIntentId: paymentIntent.id,
+              amountCents: paidAmountCents,
+              stripeFeeCents,
+              netCents: paidAmountCents - stripeFeeCents,
+              status: "SUCCEEDED"
+            }
+          }));
+
+        if (!order.refund) {
+          await tx.refund.create({
+            data: {
+              orderId: order.id,
+              paymentId: paymentRecord.id,
+              amountCents: paidAmountCents,
+              status: "PENDING",
+              reason: "Auto-refund required: inventory unavailable after hold expiration"
+            }
+          });
+        }
+
+        await tx.auditLog.create({
+          data: {
+            actorId: null,
+            action: "PAYMENT_REFUND_REQUIRED_NO_INVENTORY",
+            entity: "Order",
+            entityId: order.id,
+            after: {
+              orderNumber: order.orderNumber,
+              paymentIntentId: paymentIntent.id,
+              paidAmountCents,
+              reason: err.message
+            }
+          }
+        });
+
+        const outboxRecord = await recordOutboxEvent(tx, {
+          aggregateType: "Order",
+          aggregateId: order.id,
+          queueName: "order.refund",
+          payload: {
+            orderId: order.id,
+            eventId: order.eventId,
+            cancelReason: "Inventory sold out before payment settled",
+            adminUserId: null,
+            fullRefund: true
+          },
+          jobOptions: {
+            singletonKey: order.id
+          }
+        });
+
+        return { order: updatedOrder, outboxEventId: outboxRecord.id };
+      });
+
+      if (recoveryOutcome.outboxEventId && typeof outboxDispatchFn === "function") {
+        await outboxDispatchFn(recoveryOutcome.outboxEventId).catch((dispatchErr) => {
+          logger.warn("Immediate dispatch of refund recovery outbox deferred to relay", {
+            orderId,
+            outboxEventId: recoveryOutcome.outboxEventId,
+            error: dispatchErr.message
+          });
+        });
+      }
+
+      return recoveryOutcome.order;
+    }
+
+    throw err;
+  }
+
+  if (txOutcome.alreadyProcessed) {
+    return txOutcome.order;
+  }
+
+  logger.info("Order fulfillment transaction committed successfully", {
+    orderId: txOutcome.order.id,
+    orderNumber: txOutcome.order.orderNumber,
+    totalCents: txOutcome.order.totalCents
+  });
+
+  if (txOutcome.outboxEventId && typeof outboxDispatchFn === "function") {
+    await outboxDispatchFn(txOutcome.outboxEventId).catch((err) => {
+      logger.warn("Immediate dispatch of ticket.generate outbox deferred to relay", {
+        orderId: txOutcome.order.id,
+        outboxEventId: txOutcome.outboxEventId,
+        error: err.message
+      });
     });
   }
 
-  return updatedOrder;
+  return txOutcome.order;
 }
 
 export async function handleFailedPayment(paymentIntent) {

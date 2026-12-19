@@ -219,29 +219,33 @@ model InventoryHold {
 }
 
 model Order {
-  id               String         @id @default(uuid()) @db.Uuid
-  orderNumber      String         @unique @map("order_number") @db.VarChar(32)
-  userId           String         @map("user_id") @db.Uuid
-  eventId          String         @map("event_id") @db.Uuid
-  holdId           String?        @map("hold_id") @db.Uuid
-  status           OrderStatus    @default(PENDING)
-  ticketTotalCents Int            @map("ticket_total_cents")
-  buyerFeeCents    Int            @default(0) @map("buyer_fee_cents")
-  totalCents       Int            @map("total_cents")
-  currency         String         @default("AUD") @db.VarChar(3)
-  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
-  ledgerEntries    LedgerEntry[]
-  items            OrderItem[]
-  event            Event          @relation(fields: [eventId], references: [id])
-  hold             InventoryHold? @relation(fields: [holdId], references: [id])
-  user             User           @relation(fields: [userId], references: [id])
-  payment          Payment?
-  refund           Refund?
-  tickets          Ticket[]
+  id                      String         @id @default(uuid()) @db.Uuid
+  orderNumber             String         @unique @map("order_number") @db.VarChar(32)
+  userId                  String         @map("user_id") @db.Uuid
+  eventId                 String         @map("event_id") @db.Uuid
+  holdId                  String?        @map("hold_id") @db.Uuid
+  status                  OrderStatus    @default(PENDING)
+  ticketTotalCents        Int            @map("ticket_total_cents")
+  buyerFeeCents           Int            @default(0) @map("buyer_fee_cents")
+  totalCents              Int            @map("total_cents")
+  currency                String         @default("AUD") @db.VarChar(3)
+  stripePaymentIntentId   String?        @map("stripe_payment_intent_id") @db.VarChar(255)
+  confirmationEmailSentAt DateTime?      @map("confirmation_email_sent_at") @db.Timestamptz(6)
+  refundRecoveryRequired  Boolean        @default(false) @map("refund_recovery_required")
+  createdAt               DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  ledgerEntries           LedgerEntry[]
+  items                   OrderItem[]
+  event                   Event          @relation(fields: [eventId], references: [id])
+  hold                    InventoryHold? @relation(fields: [holdId], references: [id])
+  user                    User           @relation(fields: [userId], references: [id])
+  payment                 Payment?
+  refund                  Refund?
+  tickets                 Ticket[]
 
   @@index([userId, status])
   @@index([eventId, status])
+  @@index([status, createdAt])
   @@map("orders")
 }
 
@@ -542,5 +546,33 @@ model Staff {
   @@index([organiserId])
   @@index([staffId])
   @@map("staff")
+}
+
+model OutboxEvent {
+  id            String       @id @default(uuid()) @db.Uuid
+  aggregateType String       @map("aggregate_type") @db.VarChar(64)
+  aggregateId   String       @map("aggregate_id") @db.Uuid
+  queueName     String       @map("queue_name") @db.VarChar(128)
+  payload       Json
+  jobOptions    Json?        @map("job_options")
+  status        OutboxStatus @default(PENDING)
+  attempts      Int          @default(0)
+  nextAttemptAt DateTime     @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  lockedAt      DateTime?    @map("locked_at") @db.Timestamptz(6)
+  publishedAt   DateTime?    @map("published_at") @db.Timestamptz(6)
+  lastError     String?      @map("last_error") @db.VarChar(512)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status, nextAttemptAt])
+  @@index([aggregateType, aggregateId])
+  @@map("outbox_events")
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  PUBLISHED
+  FAILED
 }
 

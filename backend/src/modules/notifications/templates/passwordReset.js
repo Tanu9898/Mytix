@@ -1,13 +1,15 @@
-import { wrapEmailLayout } from "./layout.js";
+import { wrapEmailLayout, escapeHtml } from "./layout.js";
 
 export function renderPasswordResetEmail({ name, resetUrl, expirationMinutes = 30 }) {
+  const safeName = escapeHtml(name || "there");
+  const safeUrl = escapeHtml(resetUrl);
   const content = `
     <h1 style="color: #ffffff; font-size: 22px; font-weight: 700; margin-top: 0;">Password Reset Request</h1>
-    <p>Hi ${name || "there"},</p>
+    <p>Hi ${safeName},</p>
     <p>We received a request to reset your MYTIX account password. Tap the button below to choose a new password.</p>
     
     <p style="text-align: center;">
-      <a href="${resetUrl}" class="btn">Reset Password</a>
+      <a href="${safeUrl}" class="btn">Reset Password</a>
     </p>
 
     <p style="color: #cbd5e1; font-size: 14px;">This link will expire in <strong>${expirationMinutes} minutes</strong> and can only be used once.</p>

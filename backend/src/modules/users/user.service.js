@@ -1,5 +1,6 @@
 import { prisma } from "../../lib/prisma.js";
-import { pgboss } from "../../lib/pgboss.js";
+import { logger } from "../../lib/logger.js";
+import { recordOutboxEvent, dispatchOutboxEvent } from "../jobs/outbox.service.js";
 import { hashPassword, verifyPassword } from "../auth/password.service.js";
 import { createRefreshToken, generateAccessToken } from "../auth/token.service.js";
 import { AppError } from "../../utils/errors.js";
@@ -80,7 +81,7 @@ export async function changeUserPassword(userId, currentPassword, newPassword) {
 
   const passwordHash = await hashPassword(newPassword);
 
-  await prisma.$transaction(async (tx) => {
+  const outboxId = await prisma.$transaction(async (tx) => {
     await tx.user.update({
       where: { id: userId },
       data: { passwordHash }
@@ -91,17 +92,27 @@ export async function changeUserPassword(userId, currentPassword, newPassword) {
       where: { userId, revokedAt: null },
       data: { revokedAt: new Date() }
     });
+
+    const outbox = await recordOutboxEvent(tx, {
+      aggregateType: "User",
+      aggregateId: userId,
+      queueName: "email.send",
+      payload: {
+        type: "PASSWORD_CHANGED",
+        recipientEmail: user.email,
+        recipientName: user.name
+      }
+    });
+
+    return outbox.id;
   });
 
   // Issue fresh refresh token for current device
   const { rawToken: newRefreshToken } = await createRefreshToken(userId);
 
-  // Send security notification
-  await pgboss.send("email.send", {
-    type: "PASSWORD_CHANGED",
-    recipientEmail: user.email,
-    recipientName: user.name
-  }).catch(() => {});
+  await dispatchOutboxEvent(outboxId).catch((err) =>
+    logger.warn("Immediate password changed email dispatch deferred to outbox relay", { userId, error: err.message })
+  );
 
   return { message: "Password updated successfully.", newRefreshToken };
 }
