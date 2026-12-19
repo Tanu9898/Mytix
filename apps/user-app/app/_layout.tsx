@@ -5,6 +5,9 @@ import * as Updates from 'expo-updates';
 import { useEffect, useState, useRef } from 'react';
 import { View, Image, Animated, StyleSheet, StatusBar, Dimensions, Text, ActivityIndicator } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { StripeProvider } from '@stripe/stripe-react-native';
+import Constants from 'expo-constants';
+import * as Linking from 'expo-linking';
 import 'react-native-reanimated';
 
 import { useColorScheme } from '@/components/useColorScheme';
@@ -12,6 +15,12 @@ import { CustomAlertModal } from '@/components/CustomAlert';
 
 const SPLASH_IMAGE = require('../assets/images/Mytix Events_ Your Next Unforgettable Moment.png');
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
+
+const STRIPE_PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY || '';
+// Where Stripe sends the user back after 3D Secure / bank redirects.
+// Expo Go needs the '/--/' marker; dev and store builds use the app's own scheme (mytix://).
+const STRIPE_URL_SCHEME =
+  Constants.appOwnership === 'expo' ? Linking.createURL('/--/') : Linking.createURL('');
 
 export {
   // Catch any errors thrown by the Layout component.
@@ -84,6 +93,7 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
+      <StripeProvider publishableKey={STRIPE_PUBLISHABLE_KEY} urlScheme={STRIPE_URL_SCHEME}>
       <View style={styles.rootContainer}>
         <RootLayoutNav />
         <CustomAlertModal />
@@ -107,6 +117,7 @@ export default function RootLayout() {
           </Animated.View>
         )}
       </View>
+      </StripeProvider>
     </SafeAreaProvider>
   );
 }

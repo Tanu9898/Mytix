@@ -13,6 +13,9 @@ import {
 import { useLocalSearchParams, useRouter, Stack, usePreventRemove } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useStripe, PaymentSheetError } from '@stripe/stripe-react-native';
+import Constants from 'expo-constants';
+import * as Linking from 'expo-linking';
 
 import { API_BASE } from '../constants/api';
 import { fetchWithAuth } from '../services/auth';
@@ -21,7 +24,44 @@ import { formatSeatLabel } from '../components/SeatPicker';
 /** Below this many seconds the countdown turns red to warn the user. */
 const LOW_TIME_SECONDS = 120;
 
-type Phase = 'loading' | 'active' | 'paying' | 'done' | 'expired';
+type Phase = 'loading' | 'active' | 'paying' | 'confirming' | 'done' | 'expired';
+
+/** After Stripe confirms, wait this long for the backend webhook to mark the order PAID. */
+const CONFIRM_POLL_MS = 1500;
+const CONFIRM_TIMEOUT_MS = 60_000;
+
+// Stripe sends the user back here after 3D Secure / bank redirects (Expo Go needs '/--/').
+const STRIPE_RETURN_URL =
+  Constants.appOwnership === 'expo' ? Linking.createURL('/--/stripe-redirect') : Linking.createURL('stripe-redirect');
+
+type OrderOutcome = 'paid' | 'paid-pending' | 'cancelled' | 'refunded' | 'failed' | 'slow';
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Polls the order until the backend webhook has fulfilled it (the app never marks it paid). */
+async function waitForOrder(orderNumber: string, isCancelled: () => boolean): Promise<OrderOutcome> {
+  const deadline = Date.now() + CONFIRM_TIMEOUT_MS;
+  let lastStatus: string | undefined;
+  while (!isCancelled()) {
+    try {
+      const res = await fetchWithAuth(`${API_BASE}/orders/${encodeURIComponent(orderNumber)}`);
+      if (res.ok) {
+        const body = await readJson(res);
+        lastStatus = body.data?.status;
+        const tickets = Array.isArray(body.data?.tickets) ? body.data.tickets.length : 0;
+        if (lastStatus === 'PAID' && tickets > 0) return 'paid';
+        if (lastStatus === 'CANCELLED') return 'cancelled';
+        if (lastStatus === 'REFUNDED') return 'refunded';
+        if (lastStatus === 'FAILED' || lastStatus === 'EXPIRED') return 'failed';
+      }
+    } catch {
+      // Network blip: keep polling until the deadline.
+    }
+    if (Date.now() >= deadline) break;
+    await sleep(CONFIRM_POLL_MS);
+  }
+  return lastStatus === 'PAID' ? 'paid-pending' : 'slow';
+}
 
 function formatAud(cents: number | null | undefined): string {
   return `$${((cents || 0) / 100).toFixed(2)}`;
@@ -59,6 +99,17 @@ export default function CheckoutScreen() {
   const [secondsLeft, setSecondsLeft] = useState(0);
   // One key per checkout attempt: a double tap or network retry can never create a second payment.
   const idempotencyKeyRef = useRef(`mobile-${holdId}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  // The order + PaymentIntent for this hold, reused if the user closes the payment sheet and retries.
+  const sessionRef = useRef<{ orderNumber: string; clientSecret: string } | null>(null);
+  const unmountedRef = useRef(false);
+  const { initPaymentSheet, presentPaymentSheet } = useStripe();
+
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+    };
+  }, []);
 
   const releaseHold = useCallback(() => {
     if (!holdId) return;
@@ -66,8 +117,8 @@ export default function CheckoutScreen() {
   }, [holdId]);
 
   // Ask before leaving while the reservation is live (back button, swipe-back and header back).
-  const disablePrevention = usePreventRemove(phase === 'active' || phase === 'paying', ({ repeat }) => {
-    if (phase === 'paying') {
+  const disablePrevention = usePreventRemove(phase === 'active' || phase === 'paying' || phase === 'confirming', ({ repeat }) => {
+    if (phase === 'paying' || phase === 'confirming') {
       Alert.alert('Payment in progress', 'Please wait until your payment has finished.');
       return;
     }
@@ -85,7 +136,7 @@ export default function CheckoutScreen() {
   });
 
   const leave = useCallback(
-    (target?: '/(tabs)/live') => {
+    (target?: '/(tabs)/live' | '/orders') => {
       disablePrevention();
       if (target) router.replace(target);
       else if (router.canGoBack()) router.back();
@@ -153,28 +204,84 @@ export default function CheckoutScreen() {
     if (phase !== 'active') return;
     setPhase('paying');
     try {
-      const res = await fetchWithAuth(`${API_BASE}/checkout`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKeyRef.current },
-        body: JSON.stringify({ holdId }),
+      // 1. Create (or reuse) the PENDING order and its Stripe PaymentIntent.
+      if (!sessionRef.current) {
+        const res = await fetchWithAuth(`${API_BASE}/checkout`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKeyRef.current },
+          body: JSON.stringify({ holdId }),
+        });
+        const body = await readJson(res);
+        if (!res.ok) {
+          if (body.error?.code === 'HOLD_EXPIRED') {
+            setPhase('expired');
+            Alert.alert('Reservation Expired', body.error.message, [{ text: 'OK', onPress: () => leave() }]);
+            return;
+          }
+          throw new Error(body.error?.message || body.message || 'Payment could not be started.');
+        }
+        const { orderNumber, payment } = body.data || {};
+        if (!orderNumber || !payment?.clientSecret) throw new Error('Payment could not be started.');
+        sessionRef.current = { orderNumber, clientSecret: payment.clientSecret };
+      }
+      const { orderNumber, clientSecret } = sessionRef.current;
+
+      // 2. Stripe's own payment sheet: card details never touch our app or server.
+      const init = await initPaymentSheet({
+        merchantDisplayName: 'Mytix',
+        paymentIntentClientSecret: clientSecret,
+        returnURL: STRIPE_RETURN_URL,
+        allowsDelayedPaymentMethods: false,
+        appearance: {
+          colors: { primary: '#0F172A' },
+          primaryButton: { colors: { background: '#F5C22B', text: '#0F172A' } },
+        },
       });
-      const body = await readJson(res);
-      if (!res.ok) {
-        throw new Error(body.error?.message || body.message || 'Payment could not be started.');
+      if (init.error) throw new Error(init.error.message);
+
+      const result = await presentPaymentSheet();
+      if (result.error) {
+        setPhase('active');
+        // Closing the sheet is not an error: the tickets stay reserved.
+        if (result.error.code !== PaymentSheetError.Canceled) {
+          Alert.alert('Payment Failed', result.error.message || 'Your payment did not go through. Please try again.');
+        }
+        return;
       }
 
-      // Tickets only exist once the payment has actually succeeded.
-      if (body.data?.payment?.status === 'succeeded') {
-        setPhase('done');
-        Alert.alert('Booking Confirmed! 🎉', 'Your tickets are in My Tickets.', [
+      // 3. Stripe confirmed the payment; wait for the backend to issue the tickets.
+      setPhase('confirming');
+      const outcome = await waitForOrder(orderNumber, () => unmountedRef.current);
+      if (unmountedRef.current) return;
+      setPhase('done');
+
+      if (outcome === 'paid') {
+        Alert.alert('Booking Confirmed', 'Your tickets are in My Tickets.', [
           { text: 'View My Tickets', onPress: () => leave('/(tabs)/live') },
         ]);
-      } else {
-        // TODO(stripe): confirm the PaymentIntent with body.data.payment.clientSecret here.
-        setPhase('active');
+      } else if (outcome === 'paid-pending') {
+        Alert.alert('Payment Confirmed', 'Your tickets are being generated and will appear in My Tickets shortly.', [
+          { text: 'View My Tickets', onPress: () => leave('/(tabs)/live') },
+        ]);
+      } else if (outcome === 'cancelled') {
         Alert.alert(
-          'Payment Not Completed',
-          'Your tickets are still reserved, but the payment was not completed, so no tickets were issued yet.'
+          'Tickets Sold Out',
+          'The tickets sold out before your payment went through. A full refund has been started automatically.',
+          [{ text: 'View My Orders', onPress: () => leave('/orders') }]
+        );
+      } else if (outcome === 'refunded') {
+        Alert.alert('Order Refunded', 'This order has been refunded.', [
+          { text: 'View My Orders', onPress: () => leave('/orders') },
+        ]);
+      } else if (outcome === 'failed') {
+        Alert.alert('Payment Not Completed', 'Your payment did not go through and no tickets were issued. Please try again.', [
+          { text: 'OK', onPress: () => leave() },
+        ]);
+      } else {
+        Alert.alert(
+          'Still Processing',
+          'Your payment is taking longer than usual to confirm. Your order will appear in My Orders shortly. You will not be charged twice.',
+          [{ text: 'View My Orders', onPress: () => leave('/orders') }]
         );
       }
     } catch (e: any) {
@@ -224,7 +331,6 @@ export default function CheckoutScreen() {
               accessibilityRole="timer"
               accessibilityLabel={`Tickets reserved for ${Math.floor(secondsLeft / 60)} minutes ${secondsLeft % 60} seconds`}
             >
-              <Ionicons name="time-outline" size={20} color={isLowTime ? '#B91C1C' : '#B45309'} />
               <View style={{ flex: 1 }}>
                 <Text style={[styles.timerLabel, isLowTime && styles.timerLabelLow]}>
                   {existing === '1' ? 'Your earlier reservation is still held' : 'Tickets reserved for you'}
@@ -239,7 +345,6 @@ export default function CheckoutScreen() {
               <Text style={styles.eventTitle}>{hold.eventTitle}</Text>
               {startsAt ? (
                 <View style={styles.metaRow}>
-                  <Ionicons name="calendar-outline" size={14} color="#64748B" />
                   <Text style={styles.metaText}>
                     {startsAt.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
                     {' · '}
@@ -301,11 +406,15 @@ export default function CheckoutScreen() {
               activeOpacity={0.85}
               accessibilityRole="button"
             >
-              {phase === 'paying' ? (
+              {phase === 'confirming' ? (
+                <>
+                  <ActivityIndicator color="#0F172A" />
+                  <Text style={styles.payButtonText}>Confirming payment…</Text>
+                </>
+              ) : phase === 'paying' ? (
                 <ActivityIndicator color="#0F172A" />
               ) : (
                 <>
-                  <Ionicons name="lock-closed" size={16} color="#0F172A" />
                   <Text style={styles.payButtonText}>Pay {formatAud(pricing.totalCents)}</Text>
                 </>
               )}
