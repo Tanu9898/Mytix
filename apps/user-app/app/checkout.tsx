@@ -19,6 +19,7 @@ import * as Linking from 'expo-linking';
 
 import { API_BASE } from '../constants/api';
 import { fetchWithAuth } from '../services/auth';
+import { markTicketsStale } from '../services/ticketsCache';
 import { formatSeatLabel } from '../components/SeatPicker';
 
 /** Below this many seconds the countdown turns red to warn the user. */
@@ -252,6 +253,8 @@ export default function CheckoutScreen() {
       // 3. Stripe confirmed the payment; wait for the backend to issue the tickets.
       setPhase('confirming');
       const outcome = await waitForOrder(orderNumber, () => unmountedRef.current);
+      // The new tickets must show on the next visit to My Tickets, not the cached list.
+      markTicketsStale();
       if (unmountedRef.current) return;
       setPhase('done');
 

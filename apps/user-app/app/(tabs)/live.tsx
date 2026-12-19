@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -22,6 +22,10 @@ import QRCode from 'react-qr-code';
 import { API_BASE, BACKEND_HOST } from '../../constants/api';
 import { formatSeatLabel } from '../../components/SeatPicker';
 import { fetchWithAuth, fetchFreshUserProfile } from '../../services/auth';
+import { takeTicketsStale } from '../../services/ticketsCache';
+
+/** Coming back to the tab within this time shows the list already loaded, with no request. */
+const REFRESH_AFTER_MS = 60_000;
 
 type EventExtras = { posterPath?: string | null; category?: string | null };
 
@@ -86,17 +90,22 @@ export default function MyTicketsScreen() {
   const [tab, setTab] = useState<'upcoming' | 'past'>('upcoming');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  // Who the list on screen belongs to and when it was fetched, so a tab switch can reuse it.
+  const loadedFor = useRef<string | null>(null);
+  const loadedAt = useRef(0);
 
   const loadAuthAndTickets = async () => {
     try {
       const storedUser = await AsyncStorage.getItem('user');
       if (!storedUser) {
+        loadedFor.current = null;
         setUser(null);
         setUpcoming([]);
         setPast([]);
         return;
       }
-      setUser(JSON.parse(storedUser));
+      const parsedUser = JSON.parse(storedUser);
+      setUser(parsedUser);
 
       // Silently sync fresh user profile in background so edits reflect across tabs
       fetchFreshUserProfile()
@@ -105,7 +114,7 @@ export default function MyTicketsScreen() {
         })
         .catch(() => {});
 
-      let list: any[] = [];
+      let list: any[] | null = null;
       try {
         const res = await fetchWithAuth(`${API_BASE}/me/tickets`);
         if (res.ok) {
@@ -116,6 +125,10 @@ export default function MyTicketsScreen() {
       } catch (e) {
         console.warn('Backend tickets fetch failed:', e);
       }
+      // A failed refresh keeps the tickets already on screen rather than emptying the list.
+      if (!list) return;
+      loadedFor.current = String(parsedUser.id || parsedUser.email || 'user');
+      loadedAt.current = Date.now();
 
       // Upcoming soonest first; past most recent first.
       const now = Date.now();
@@ -137,8 +150,22 @@ export default function MyTicketsScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      setLoading(true);
-      loadAuthAndTickets();
+      let active = true;
+      (async () => {
+        const stored = await AsyncStorage.getItem('user').catch(() => null);
+        if (!active) return;
+        const storedId = stored ? String(JSON.parse(stored).id || JSON.parse(stored).email || 'user') : null;
+        const sameUser = storedId !== null && storedId === loadedFor.current;
+        const justBought = takeTicketsStale();
+
+        if (sameUser && !justBought && Date.now() - loadedAt.current < REFRESH_AFTER_MS) return;
+        // Same account: refresh behind the list on screen. New account or first visit: show the loader.
+        if (!sameUser) setLoading(true);
+        loadAuthAndTickets();
+      })();
+      return () => {
+        active = false;
+      };
     }, [])
   );
 
