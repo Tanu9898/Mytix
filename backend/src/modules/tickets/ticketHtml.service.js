@@ -1,3 +1,5 @@
+import { MYTIX_LOGO_WHITE_DATA_URI } from "./mytixLogo.js";
+
 /**
  * Renders a standalone, responsive dynamic HTML E-Ticket with embedded QR Code.
  * Designed with @media print CSS for pixel-perfect browser Print-to-PDF with ZERO external libraries.
@@ -61,15 +63,15 @@ export function renderTicketHtml({
     }
 
     .print-button {
-      background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
-      color: #ffffff;
+      background: #f6c636;
+      color: #0f172a;
       border: none;
       padding: 10px 22px;
       font-size: 14px;
       font-weight: 600;
       border-radius: 8px;
       cursor: pointer;
-      box-shadow: 0 4px 14px rgba(79, 70, 229, 0.4);
+      box-shadow: 0 4px 14px rgba(246, 198, 54, 0.35);
       transition: all 0.2s ease;
     }
 
@@ -89,7 +91,7 @@ export function renderTicketHtml({
     }
 
     .ticket-header {
-      background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
       color: #ffffff;
       padding: 28px 32px;
       position: relative;
@@ -97,9 +99,9 @@ export function renderTicketHtml({
 
     .header-badge {
       display: inline-block;
-      background: rgba(99, 102, 241, 0.25);
-      border: 1px solid rgba(129, 140, 248, 0.4);
-      color: #a5b4fc;
+      background: rgba(246, 198, 54, 0.15);
+      border: 1px solid rgba(246, 198, 54, 0.45);
+      color: #fcd34d;
       font-size: 11px;
       font-weight: 700;
       letter-spacing: 1px;
@@ -270,12 +272,13 @@ export function renderTicketHtml({
 </head>
 <body>
   <div class="action-bar no-print">
-    <span class="back-link">&larr; MYTIX Secure Ticket</span>
+    <span class="back-link">Your Mytix ticket</span>
     <button class="print-button" onclick="window.print()">Print / Save as PDF</button>
   </div>
 
   <div class="ticket-container">
     <div class="ticket-header">
+      <img src="${MYTIX_LOGO_WHITE_DATA_URI}" alt="Mytix" style="display: block; height: 22px; width: auto; margin-bottom: 16px;">
       <span class="header-badge">${eventCategory || "LIVE EVENT"}</span>
       <h1 class="event-title">${eventTitle}</h1>
       <p style="color: #94a3b8; font-size: 14px;">Order Ref: <strong>${orderNumber}</strong></p>
@@ -302,7 +305,7 @@ export function renderTicketHtml({
 
         <div>
           <div class="info-label">Ticket Tier</div>
-          <div class="info-value" style="color: #4f46e5;">${ticketTypeName}</div>
+          <div class="info-value" style="color: #b45309;">${ticketTypeName}</div>
           <div style="font-size: 12px; color: #64748b; margin-top: 2px;">Paid: A$${unitPriceAud}</div>
         </div>
       </div>
@@ -316,13 +319,13 @@ export function renderTicketHtml({
 
         <div class="qr-meta">
           <div class="security-badge">
-            &check; Ed25519 Cryptographically Signed
+            Verified Mytix ticket
           </div>
           <div style="font-size: 13px; font-weight: 600; color: #0f172a; margin-bottom: 4px;">
-            Scan at Turnstile Gate
+            Show this QR code at the gate
           </div>
           <p style="font-size: 12px; color: #64748b; line-height: 1.4; margin-bottom: 8px;">
-            Present this barcode on mobile or printout. Duplicate scans will be blocked automatically at the gate.
+            Show it on your phone or on a printout. Each ticket can be scanned once, so do not share it.
           </p>
           <div class="ticket-id">Ticket ID: ${ticketId}</div>
           <div class="status-stamp">${status}</div>
