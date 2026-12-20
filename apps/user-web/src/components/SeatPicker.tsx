@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useMemo } from "react";
-import { Check } from "lucide-react";
 
 /**
  * Builds a lookup that answers "is seat <section, row, number> taken?" from the backend's seat list.
@@ -109,11 +108,12 @@ export default function SeatPicker({
     ? ticketTypes.filter((t) => seatedTierNames.has(t.name.trim().toLowerCase()))
     : ticketTypes;
 
-  const tierColors = [
-    "border-amber-400/60 hover:bg-amber-400/15 hover:border-amber-400 text-slate-300", // Gold/VIP
-    "border-cyan-400/60 hover:bg-cyan-400/15 hover:border-cyan-400 text-slate-300", // Cyan/Premium
-    "border-purple-400/60 hover:bg-purple-400/15 hover:border-purple-400 text-slate-300", // Purple/Standard
-    "border-emerald-400/60 hover:bg-emerald-400/15 hover:border-emerald-400 text-slate-300", // Green/Economy
+  // Price-level fills: soft, distinguishable, and calm on a light surface.
+  const tierStyles = [
+    { seat: "bg-white border-slate-300 text-slate-600 hover:border-ink hover:text-ink", swatch: "bg-white border-slate-300" },
+    { seat: "bg-sky-50 border-sky-300 text-sky-900 hover:border-sky-700", swatch: "bg-sky-50 border-sky-300" },
+    { seat: "bg-violet-50 border-violet-300 text-violet-900 hover:border-violet-700", swatch: "bg-violet-50 border-violet-300" },
+    { seat: "bg-emerald-50 border-emerald-300 text-emerald-900 hover:border-emerald-700", swatch: "bg-emerald-50 border-emerald-300" },
   ];
 
   // Find a ticket category by name (falls back to the first category)
@@ -126,231 +126,191 @@ export default function SeatPicker({
       if (matchIndex !== -1) index = matchIndex;
     }
     const tier = ticketTypes[index] || ticketTypes[0];
-    const colorClass = tierColors[index % tierColors.length];
-    return { tier, colorClass };
+    const style = tierStyles[index % tierStyles.length];
+    return { tier, style };
   };
   const formatPrice = (cents: number) => `$${(cents / 100).toLocaleString('en-AU')}`;
 
-  return (
-    <div className="w-full bg-slate-900 text-white rounded-2xl p-3 sm:p-6 md:p-8 shadow-xl border border-slate-800">
-      {/* Stage Screen Bar */}
-      <div className="flex flex-col items-center justify-center mb-6 sm:mb-10">
-        <div className="w-3/4 max-w-md h-2 bg-linear-to-r from-transparent via-amber-400 to-transparent rounded-full mb-2 shadow-[0_0_15px_rgba(251,191,36,0.6)]" />
-        <span className="text-[11px] font-bold uppercase tracking-widest text-slate-400">
-          {config.stageLabel || "Stage / Screen"}
-        </span>
-      </div>
 
-      {/* Dynamic Tier Legend */}
-      <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-4 mb-6 sm:mb-8 mt-2">
+  const seatSize = "w-7 h-7 sm:w-8 sm:h-8";
+  const hasAccessible = seatSections.some((s) => (s.accessible || []).length > 0);
+
+  return (
+    <div className="w-full">
+      {/* Legend */}
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 pb-5 mb-6 border-b border-line text-xs text-muted">
         {legendTiers.map((tier) => {
           const idx = Math.max(0, ticketTypes.findIndex((t) => t.id === tier.id));
-          const colorClass = tierColors[idx % tierColors.length];
-          // Extract just the border color for the legend swatch
-          const borderColor = colorClass.split(' ')[0];
-          
+          const swatch = tierStyles[idx % tierStyles.length].swatch;
           return (
-            <div key={tier.id || idx} className="flex items-center gap-2 bg-slate-800/40 px-2.5 py-1.5 rounded-xl border border-slate-700/50">
-              <div className={`w-3.5 h-3.5 rounded bg-slate-800 border-[1.5px] ${borderColor}`} />
-              <div className="flex flex-col text-left">
-                <span className="text-slate-200 text-[10px] sm:text-[11px] font-bold leading-tight">{tier.name}</span>
-                <span className="text-slate-400 text-[9px] sm:text-[10px] font-medium leading-none">${(tier.priceCents / 100).toLocaleString('en-AU')}</span>
-              </div>
+            <div key={tier.id || idx} className="flex items-center gap-2">
+              <span className={`w-4 h-4 rounded-[5px] border ${swatch}`} />
+              <span className="font-medium text-ink">{tier.name}</span>
+              <span className="tabular-nums">{formatPrice(tier.priceCents)}</span>
             </div>
           );
         })}
-        
-        <div className="w-px h-6 bg-slate-700/50 mx-1 hidden sm:block"></div>
-        
-        <div className="flex items-center gap-2 bg-slate-800/40 px-2.5 py-1.5 rounded-xl border border-slate-700/50">
-          <div className="w-3.5 h-3.5 rounded bg-amber-400 flex items-center justify-center">
-            <Check className="w-2.5 h-2.5 text-slate-950 font-black stroke-3" />
-          </div>
-          <span className="text-amber-400 text-[10px] sm:text-[11px] font-bold">Selected</span>
+        <span className="hidden sm:block w-px h-4 bg-line" />
+        <div className="flex items-center gap-2">
+          <span className="w-4 h-4 rounded-[5px] bg-ink" />
+          <span>Selected</span>
         </div>
-        
-        <div className="flex items-center gap-2 bg-slate-800/40 px-2.5 py-1.5 rounded-xl border border-slate-700/50 opacity-70">
-          <div className="w-3.5 h-3.5 rounded bg-slate-800/80 border border-slate-700 flex items-center justify-center">
-            <span className="text-[10px] text-slate-500 font-black leading-none mb-0.5">×</span>
-          </div>
-          <span className="text-slate-500 text-[10px] sm:text-[11px] font-bold">Booked</span>
+        <div className="flex items-center gap-2">
+          <span className="w-4 h-4 rounded-[5px] bg-slate-200" />
+          <span>Unavailable</span>
         </div>
-
-        {seatSections.some((s) => (s.accessible || []).length > 0) && (
-          <div className="flex items-center gap-2 bg-slate-800/40 px-2.5 py-1.5 rounded-xl border border-slate-700/50">
-            <div className="w-3.5 h-3.5 rounded bg-sky-500/80 flex items-center justify-center text-[8px] leading-none">♿</div>
-            <span className="text-sky-300 text-[10px] sm:text-[11px] font-bold">Wheelchair space</span>
+        {hasAccessible && (
+          <div className="flex items-center gap-2">
+            <span className="w-4 h-4 rounded-[5px] border border-sky-500 bg-white text-[9px] font-bold text-sky-700 flex items-center justify-center">W</span>
+            <span>Wheelchair space</span>
           </div>
         )}
       </div>
 
-      {/* Mobile Swipe Hint */}
-      <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold text-amber-400/90 sm:hidden mb-4 bg-slate-800/60 py-1.5 px-3 rounded-full border border-slate-700/50 w-fit mx-auto shadow-2xs">
-        <span>↔ Swipe horizontally to view all seats</span>
-      </div>
+      <div className="rounded-2xl bg-surface border border-line">
+        {/* Stage */}
+        <div className="pt-6 px-4">
+          <div className="mx-auto w-3/4 max-w-md h-9 rounded-b-[50%] bg-white border border-t-0 border-line-strong flex items-center justify-center">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.25em] text-faint">
+              {config.stageLabel || "Stage"}
+            </span>
+          </div>
+        </div>
 
-      {/* Seating Sections */}
-      <div className="space-y-12 sm:space-y-16 overflow-x-auto pb-6 pt-4 px-2 sm:px-4 touch-pan-x">
-        {seatSections.map((section, sIdx) => {
-          const blocked = new Set(section.blocked || []);
-          const accessible = new Set(section.accessible || []);
-          const isTables = section.kind === "TABLES";
-          // Section header shows a price, or a range when seats in it have different categories
-          const sectionTierNames = new Set([section.tierName || "", ...Object.values(section.seatTiers || {})]);
-          const sectionPrices = Array.from(sectionTierNames)
-            .map((n) => getTierInfo(n).tier?.priceCents)
-            .filter((c): c is number => typeof c === "number");
-          const minPrice = sectionPrices.length ? Math.min(...sectionPrices) : null;
-          const maxPrice = sectionPrices.length ? Math.max(...sectionPrices) : null;
-          const sectionPriceDisplay =
-            minPrice === null ? '' : minPrice === maxPrice ? formatPrice(minPrice) : `${formatPrice(minPrice)}–${formatPrice(maxPrice!)}`;
+        <p className="sm:hidden text-center text-xs text-faint mt-4">Scroll sideways to see every seat</p>
 
-          const renderSeat = (rowName: string, seatNum: number, style?: React.CSSProperties) => {
-            const plain = `${rowName}-${seatNum}`;
-            const { tier, colorClass } = getTierInfo(section.seatTiers?.[plain] || section.tierName);
-            const priceDisplay = tier ? formatPrice(tier.priceCents) : '';
-            const seatKey = `${section.name}:${plain}`;
-            const isSelected = selectedSeats.includes(seatKey);
-            const isBooked = isBookedSeat(section.name, rowName, seatNum);
-            const isHeld = !isBooked && isHeldSeat(section.name, rowName, seatNum);
-            const isUnavailable = isBooked || isHeld;
-            const isAccessible = accessible.has(plain);
-            const seatLabel = isTables ? String(seatNum) : `${rowName}${seatNum}`;
-            const fullLabel = isTables ? `Table ${rowName.replace(/^T/, "")} · Seat ${seatNum}` : `${rowName}${seatNum}`;
+        {/* Sections */}
+        <div className="overflow-x-auto px-4 sm:px-6 pt-8 pb-8 space-y-10 touch-pan-x">
+          {seatSections.map((section, sIdx) => {
+            const blocked = new Set(section.blocked || []);
+            const accessible = new Set(section.accessible || []);
+            const isTables = section.kind === "TABLES";
+            const sectionTierNames = new Set([section.tierName || "", ...Object.values(section.seatTiers || {})]);
+            const sectionPrices = Array.from(sectionTierNames)
+              .map((n) => getTierInfo(n).tier?.priceCents)
+              .filter((c): c is number => typeof c === "number");
+            const minPrice = sectionPrices.length ? Math.min(...sectionPrices) : null;
+            const maxPrice = sectionPrices.length ? Math.max(...sectionPrices) : null;
+            const sectionPriceDisplay =
+              minPrice === null ? "" : minPrice === maxPrice ? formatPrice(minPrice) : `${formatPrice(minPrice)} – ${formatPrice(maxPrice!)}`;
+
+            const renderSeat = (rowName: string, seatNum: number, style?: React.CSSProperties) => {
+              const plain = `${rowName}-${seatNum}`;
+              const { tier, style: tierStyle } = getTierInfo(section.seatTiers?.[plain] || section.tierName);
+              const priceDisplay = tier ? formatPrice(tier.priceCents) : "";
+              const seatKey = `${section.name}:${plain}`;
+              const isSelected = selectedSeats.includes(seatKey);
+              const isBooked = isBookedSeat(section.name, rowName, seatNum);
+              const isHeld = !isBooked && isHeldSeat(section.name, rowName, seatNum);
+              const isUnavailable = isBooked || isHeld;
+              const isAccessible = accessible.has(plain);
+              const fullLabel = isTables ? `Table ${rowName.replace(/^T/, "")}, Seat ${seatNum}` : `Row ${rowName}, Seat ${seatNum}`;
+
+              let cls: string;
+              if (isSelected) cls = "bg-ink border-ink text-white cursor-pointer";
+              else if (isUnavailable || disabled) cls = "bg-slate-200 border-slate-200 text-transparent cursor-not-allowed";
+              else if (isAccessible) cls = "bg-white border-sky-500 text-sky-700 hover:bg-sky-50 cursor-pointer";
+              else cls = `${tierStyle.seat} cursor-pointer`;
+
+              return (
+                <button
+                  key={plain}
+                  type="button"
+                  aria-label={`${section.name}, ${fullLabel}${isAccessible ? ", wheelchair space" : ""}${isUnavailable ? ", unavailable" : ""}`}
+                  aria-pressed={isSelected}
+                  aria-disabled={isUnavailable || disabled}
+                  onClick={() => {
+                    if (isUnavailable || disabled) return;
+                    onToggleSeat(seatKey, tier?.id || ticketTypes?.[0]?.id || "");
+                  }}
+                  style={style}
+                  className={`group relative ${seatSize} shrink-0 rounded-t-lg rounded-b-[4px] border text-[10px] sm:text-[11px] font-semibold tabular-nums flex items-center justify-center select-none transition-colors ${cls}`}
+                >
+                  {isAccessible ? "W" : seatNum}
+                  <span className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-20 hidden group-hover:flex flex-col items-center whitespace-nowrap rounded-md bg-ink px-2.5 py-1.5 text-[11px] font-medium text-white shadow-lg">
+                    <span>{fullLabel}</span>
+                    <span className="text-slate-300">
+                      {isBooked ? "Booked" : isHeld ? "On hold" : `${tier?.name || section.name} · ${priceDisplay}`}
+                    </span>
+                  </span>
+                </button>
+              );
+            };
 
             return (
-              <button
-                key={plain}
-                type="button"
-                aria-label={`${section.name} ${fullLabel}${isAccessible ? " (wheelchair space)" : ""}`}
-                aria-disabled={isUnavailable || disabled}
-                onClick={() => {
-                  if (isUnavailable || disabled) return;
-                  const targetTierId = tier?.id || ticketTypes?.[0]?.id || "";
-                  onToggleSeat(seatKey, targetTierId);
-                }}
-                style={style}
-                className={`group relative w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-[9px] sm:text-[10px] font-black transition-all flex items-center justify-center select-none tracking-tighter ${
-                  isSelected
-                    ? "bg-amber-400 text-slate-950 font-black scale-105 shadow-[0_0_10px_rgba(251,191,36,0.5)] ring-2 ring-amber-300 cursor-pointer"
-                    : disabled
-                    ? "bg-slate-800/40 border border-slate-800 text-slate-600 cursor-not-allowed opacity-30"
-                    : isUnavailable
-                    ? "bg-slate-800/60 border border-slate-800 text-slate-600 cursor-not-allowed opacity-40 hover:bg-red-500/20 hover:border-red-500/50 hover:text-red-500 hover:opacity-100"
-                    : isAccessible
-                    ? "bg-sky-500/25 border border-sky-400 text-sky-100 hover:scale-105 cursor-pointer"
-                    : `bg-slate-800 border ${colorClass} hover:scale-105 cursor-pointer`
-                }`}
-              >
-                {isAccessible && !isSelected ? "♿" : seatLabel}
+              <div key={section.id || sIdx} className="min-w-fit mx-auto">
+                {(seatSections.length > 1 || sectionPriceDisplay) && (
+                  <div className="flex items-baseline justify-center gap-2 mb-4 text-xs">
+                    <span className="font-semibold uppercase tracking-[0.12em] text-muted">{section.name}</span>
+                    {sectionPriceDisplay && <span className="text-faint tabular-nums">{sectionPriceDisplay}</span>}
+                  </div>
+                )}
 
-                {/* Premium Tooltip */}
-                <div className="absolute -top-12 left-1/2 -translate-x-1/2 bg-slate-950 border border-slate-800 text-white px-3 py-1.5 rounded-lg shadow-2xl opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50 flex flex-col items-center min-w-max">
-                  <span className="font-bold text-[11px] mb-0.5">{fullLabel} <span className="text-slate-400 font-normal ml-1">({tier?.name || section.name})</span></span>
-                  <span className={`text-[10px] font-bold ${isUnavailable ? 'text-red-400' : 'text-emerald-400'}`}>
-                    {isBooked ? 'Already Booked' : isHeld ? 'Temporarily Held' : `${priceDisplay}${isAccessible ? ' · Wheelchair space' : ''}`}
-                  </span>
-                </div>
-              </button>
-            );
-          };
-
-          return (
-            <div key={section.id || sIdx} className="min-w-fit mx-auto text-center">
-              {/* Section Header */}
-              <div className="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full bg-slate-800/80 border border-slate-700/60 text-xs font-bold mb-5">
-                <span className="text-slate-200">{section.name}</span>
-                {sectionPriceDisplay && (
-                  <>
-                    <span className="text-slate-500">•</span>
-                    <span className="text-amber-400 font-black">{sectionPriceDisplay}</span>
-                  </>
+                {isTables ? (
+                  <div className="flex flex-wrap justify-center gap-4 sm:gap-6 max-w-3xl mx-auto">
+                    {section.rows.map((tableName) => {
+                      const radius = 46;
+                      const visible = Array.from({ length: section.seatsPerRow }, (_, i) => i + 1).filter(
+                        (n) => !blocked.has(`${tableName}-${n}`)
+                      );
+                      return (
+                        <div key={tableName} className="relative w-32 h-32 sm:w-36 sm:h-36 shrink-0">
+                          <div className="absolute inset-8 sm:inset-9 rounded-full bg-white border border-line-strong flex items-center justify-center text-[11px] font-semibold text-muted">
+                            {tableName.replace(/^T/, "Table ")}
+                          </div>
+                          {visible.map((seatNum, i) => {
+                            const angle = (2 * Math.PI * i) / visible.length - Math.PI / 2;
+                            return renderSeat(tableName, seatNum, {
+                              position: "absolute",
+                              left: `calc(50% + ${Math.cos(angle) * radius}px - 14px)`,
+                              top: `calc(50% + ${Math.sin(angle) * radius}px - 14px)`,
+                            });
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center gap-2">
+                    {section.rows.map((rowName) => (
+                      <div key={rowName} className="flex items-center gap-3">
+                        <span className="w-5 text-center text-xs font-semibold text-faint">{rowName}</span>
+                        <div className="flex items-center gap-1.5">
+                          {Array.from({ length: section.seatsPerRow }, (_, i) => {
+                            const seatNum = i + 1;
+                            if (blocked.has(`${rowName}-${seatNum}`)) {
+                              return <span key={seatNum} aria-hidden="true" className={`${seatSize} shrink-0`} />;
+                            }
+                            return renderSeat(rowName, seatNum);
+                          })}
+                        </div>
+                        <span className="w-5 text-center text-xs font-semibold text-faint">{rowName}</span>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
-
-              {isTables ? (
-                /* Tables: chairs arranged around each round table */
-                <div className="flex flex-wrap justify-center gap-4 sm:gap-6 max-w-3xl mx-auto">
-                  {section.rows.map((tableName) => {
-                    const chairs = section.seatsPerRow;
-                    const radius = 46;
-                    return (
-                      <div key={tableName} className="relative w-32 h-32 sm:w-36 sm:h-36 shrink-0">
-                        <div className="absolute inset-8 sm:inset-9 rounded-full bg-slate-700/80 border border-slate-600 flex items-center justify-center text-[11px] font-black text-slate-200">
-                          {tableName.replace(/^T/, "Table ")}
-                        </div>
-                        {(() => {
-                          // Only the table's real chairs, spaced evenly (smaller tables have their extra chairs removed)
-                          const visible = Array.from({ length: chairs }, (_, i) => i + 1).filter((n) => !blocked.has(`${tableName}-${n}`));
-                          return visible.map((seatNum, i) => {
-                          const angle = (2 * Math.PI * i) / visible.length - Math.PI / 2;
-                          return renderSeat(tableName, seatNum, {
-                            position: "absolute",
-                            left: `calc(50% + ${Math.cos(angle) * radius}px - 14px)`,
-                            top: `calc(50% + ${Math.sin(angle) * radius}px - 14px)`,
-                          });
-                          });
-                        })()}
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                /* Rows */
-                <div className="flex flex-col gap-2.5 items-center">
-                  {section.rows.map((rowName) => (
-                    <div key={rowName} className="flex items-center gap-3">
-                      <span className="w-6 text-center text-xs font-black text-slate-400">{rowName}</span>
-                      <div className="flex items-center gap-1.5 sm:gap-2">
-                        {Array.from({ length: section.seatsPerRow }, (_, i) => {
-                          const seatNum = i + 1;
-                          // Theater curve (parabola)
-                          const centerIndex = (section.seatsPerRow - 1) / 2;
-                          const distanceFromCenter = Math.abs(i - centerIndex);
-                          const curveOffset = distanceFromCenter * distanceFromCenter * 0.8;
-                          if (blocked.has(`${rowName}-${seatNum}`)) {
-                            // Blocked seats (aisles, pillars) leave a gap
-                            return <span key={seatNum} aria-hidden="true" className="w-7 h-7 sm:w-8 sm:h-8 shrink-0" />;
-                          }
-                          return renderSeat(rowName, seatNum, { marginTop: `${curveOffset}px` });
-                        })}
-                      </div>
-                      <span className="w-6 text-center text-xs font-black text-slate-400">{rowName}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
 
-      {/* Selected Seats summary inside picker */}
-      {selectedSeats.length > 0 && (
-        <div className="mt-8 pt-6 border-t border-slate-800/90 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-3 mb-2">
-              <span className="text-xs text-slate-400 block">Selected Seats ({selectedSeats.length}):</span>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {selectedSeats.map((key) => {
-                const label = formatSeatLabel(key);
-                return (
-                  <span
-                    key={key}
-                    className="px-2 py-0.5 rounded-md bg-amber-400/20 text-amber-300 border border-amber-400/40 text-[11px] font-black"
-                  >
-                    {label}
-                  </span>
-                );
-              })}
-            </div>
+      {/* Selection summary */}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-muted">
+        {selectedSeats.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1">Your seats</span>
+            {selectedSeats.map((key) => (
+              <span key={key} className="px-2 py-0.5 rounded-md bg-ink text-white font-semibold tabular-nums">
+                {formatSeatLabel(key)}
+              </span>
+            ))}
           </div>
-          <span className="text-xs font-medium text-slate-400">
-            Maximum {maxSeats} seats per booking
-          </span>
-        </div>
-      )}
+        ) : (
+          <span>Tap a seat to select it.</span>
+        )}
+        <span>Up to {maxSeats} seats per booking</span>
+      </div>
     </div>
   );
 }

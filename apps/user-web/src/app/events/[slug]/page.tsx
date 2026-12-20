@@ -3,7 +3,7 @@
 import React, { useEffect, useState, use } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { Calendar, MapPin, Clock, Info, AlertCircle, User, Ticket, CheckCircle, ChevronRight, Share2, Navigation } from 'lucide-react';
+import { Clock, AlertCircle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { EventDetailsSkeleton } from '@/components/ui/Skeleton';
@@ -273,7 +273,7 @@ export default function EventDetailsPage({ params }: { params: Promise<{ slug: s
   }
 
   return (
-    <div className="min-h-screen pb-20 bg-linear-to-b from-brand-50/80 via-white to-white">
+    <div className="min-h-screen pb-20 bg-white">
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="container-page py-5 text-sm text-slate-500">
         <Link href="/" className="hover:text-ink">Home</Link> <span className="mx-1.5 text-slate-300">/</span>
@@ -293,39 +293,33 @@ export default function EventDetailsPage({ params }: { params: Promise<{ slug: s
             )}
           </div>
           
-          <div className="hidden md:block rounded-2xl p-6 bg-brand-50 border border-brand-200">
-            <ul className="space-y-4 text-sm text-slate-600">
-              <li className="flex items-start gap-3"><CheckCircle className="w-5 h-5 text-brand-600 shrink-0" /> Secure checkout, processed by Stripe</li>
-              <li className="flex items-start gap-3"><Ticket className="w-5 h-5 text-brand-600 shrink-0" /> QR e-tickets sent instantly after payment</li>
-              <li className="flex items-start gap-3"><Info className="w-5 h-5 text-brand-600 shrink-0" /> Questions? Email support@mytix.com.au</li>
-            </ul>
-          </div>
+          <dl className="hidden md:block rounded-2xl border border-line divide-y divide-line text-sm">
+            <div className="px-5 py-4"><dt className="font-semibold text-ink">Secure checkout</dt><dd className="text-muted mt-0.5">Payments are processed by Stripe.</dd></div>
+            <div className="px-5 py-4"><dt className="font-semibold text-ink">Instant e-tickets</dt><dd className="text-muted mt-0.5">QR tickets arrive by email after payment.</dd></div>
+            <div className="px-5 py-4"><dt className="font-semibold text-ink">Need help?</dt><dd className="text-muted mt-0.5">support@mytix.com.au</dd></div>
+          </dl>
         </div>
 
         {/* Right Column (Details & Tickets) */}
         <div className="w-full md:w-[65%] flex flex-col">
           <div className="flex items-center justify-between gap-4 mb-3">
-            <span className="inline-block bg-brand-50 text-brand-800 text-xs font-semibold px-3 py-1 rounded-full ring-1 ring-inset ring-brand-200">
+            <span className="text-xs font-semibold uppercase tracking-[0.14em] text-muted">
               {event.category || 'Event'}
             </span>
             <button
               onClick={handleShareEvent}
               className="inline-flex h-9 items-center gap-1.5 px-3.5 rounded-full border border-slate-200 bg-white hover:border-brand-300 hover:bg-brand-50 text-sm font-semibold text-ink transition-colors cursor-pointer"
             >
-              <Share2 className="w-4 h-4" />
               Share
             </button>
           </div>
-          <h1 className="text-3xl md:text-5xl font-extrabold leading-[1.05] mb-8">
+          <h1 className="text-3xl md:text-[2.75rem] font-bold tracking-tight leading-[1.1] mb-8">
             {event.title}
           </h1>
 
           {/* Date and Venue Cards */}
           <div className="flex flex-col sm:flex-row gap-4 mb-10">
-            <div className="flex-1 bg-white border border-slate-200 rounded-2xl p-5 flex items-start gap-4">
-              <div className="w-10 h-10 rounded-xl bg-brand-400 flex items-center justify-center text-ink shrink-0">
-                <Calendar className="w-5 h-5" />
-              </div>
+            <div className="flex-1 bg-white border border-line rounded-2xl p-5">
               <div>
                 <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-[0.12em] mb-1">Date</p>
                 <p className="font-bold text-ink text-sm">
@@ -343,16 +337,13 @@ export default function EventDetailsPage({ params }: { params: Promise<{ slug: s
               )}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex-1 bg-white border border-slate-200 rounded-2xl p-5 flex items-start gap-4 hover:border-brand-300 transition-colors group cursor-pointer"
+              className="flex-1 bg-white border border-line rounded-2xl p-5 flex hover:border-slate-400 transition-colors group cursor-pointer"
             >
-              <div className="w-10 h-10 rounded-xl bg-brand-400 flex items-center justify-center text-ink shrink-0">
-                <MapPin className="w-5 h-5" />
-              </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-[0.12em]">Venue</p>
                   <span className="text-[11px] font-semibold text-ink flex items-center gap-1 group-hover:underline underline-offset-2">
-                    <Navigation className="w-2.5 h-2.5" /> Directions
+                    Directions
                   </span>
                 </div>
                 <p className="font-bold text-ink text-sm truncate">
@@ -366,19 +357,19 @@ export default function EventDetailsPage({ params }: { params: Promise<{ slug: s
           </div>
 
           {/* Choose Tickets Section */}
-          <div id="tickets" className="bg-white border border-brand-200 rounded-3xl overflow-hidden mb-12 shadow-card">
-            <div className="px-6 py-5 border-b border-brand-100 bg-brand-50/70 flex items-center justify-between">
+          <div id="tickets" className="bg-white border border-line rounded-2xl overflow-hidden mb-12 shadow-card">
+            <div className="px-6 py-5 border-b border-line flex items-center justify-between">
               <h2 className="text-lg font-bold">
                 {hasSeatMap ? (quantityTiers.length > 0 ? 'Choose seats or tickets' : 'Select your seats') : 'Choose tickets'}
               </h2>
               {hasSeatMap && (
-                <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full">
+                <span className="text-xs text-muted">
                   {quantityTiers.length > 0 ? 'Seats + standing' : 'Numbered seating'}
                 </span>
               )}
             </div>
             
-            <div className="p-6">
+            <div className="p-4 sm:p-6">
               {/* Cutoff & Sold Out Warning Banners */}
               {isBookingClosed && (
                 <div className="mb-6 p-4 rounded-2xl bg-ink text-slate-200 flex items-start gap-3">
@@ -568,18 +559,24 @@ export default function EventDetailsPage({ params }: { params: Promise<{ slug: s
                     <span>Booking fee</span>
                     <span>Calculated at checkout</span>
                   </div>
-                  <div className="flex items-center justify-between text-lg font-bold text-ink mb-6 border-t border-dashed border-slate-200 pt-4">
+                  <div className="flex items-center justify-between text-lg font-bold text-ink border-t border-dashed border-slate-200 pt-4">
                     <span>Subtotal</span>
                     <span className="tabular-nums">${computedTotal.toFixed(2)}</span>
                   </div>
                 </div>
               )}
 
-              {/* Action Button */}
-              <button 
+              {/* Action row: short status on the left, compact button on the right */}
+              <div className="flex items-center justify-between gap-4 mt-6">
+              <p className="text-sm text-muted">
+                {selectedCount > 0
+                  ? <><span className="font-semibold text-ink">{selectedCount} selected</span> · fees shown at checkout</>
+                  : hasSeatMap ? 'Select seats to continue' : 'Select a ticket to continue'}
+              </p>
+              <button
                 disabled={isActionDisabled}
                 onClick={handleHoldTickets}
-                className={`w-full h-13 font-semibold rounded-full transition-colors text-base ${
+                className={`shrink-0 h-11 px-6 font-semibold rounded-lg transition-colors text-sm ${
                   isBookingClosed || isEventSoldOut
                     ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
                     : 'bg-brand-400 hover:bg-brand-300 text-ink cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
@@ -592,22 +589,19 @@ export default function EventDetailsPage({ params }: { params: Promise<{ slug: s
                     : isEventSoldOut
                       ? 'Sold Out'
                       : selectedCount > 0
-                        ? `Continue with ${selectedCount} ticket${selectedCount > 1 ? 's' : ''}`
+                        ? 'Continue'
                         : hasSeatMap && quantityTiers.length === 0
                           ? 'Reserve seats'
                           : 'Get tickets'}
               </button>
+              </div>
             </div>
           </div>
 
           {/* Mobile Trust Badges Box */}
-          <div className="md:hidden mb-12 rounded-2xl p-5 bg-brand-50 border border-brand-200">
-            <ul className="space-y-3.5 text-sm text-slate-600">
-              <li className="flex items-start gap-2.5"><CheckCircle className="w-4 h-4 text-brand-600 shrink-0 mt-0.5" /> Secure checkout, processed by Stripe</li>
-              <li className="flex items-start gap-2.5"><Ticket className="w-4 h-4 text-brand-600 shrink-0 mt-0.5" /> QR e-tickets sent instantly after payment</li>
-              <li className="flex items-start gap-2.5"><Info className="w-4 h-4 text-brand-600 shrink-0 mt-0.5" /> Questions? Email support@mytix.com.au</li>
-            </ul>
-          </div>
+          <p className="md:hidden mb-12 text-xs text-muted leading-relaxed">
+            Secure checkout processed by Stripe. QR e-tickets arrive by email after payment. Need help? support@mytix.com.au
+          </p>
 
           {/* Performing Artists / Lineup */}
           {event.artists && event.artists.length > 0 && (
@@ -649,13 +643,13 @@ export default function EventDetailsPage({ params }: { params: Promise<{ slug: s
               Presented by {event.organiser?.businessName || 'Organiser'}. {event.description}
             </p>
             
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm text-slate-600">
-               <div className="flex items-start gap-2"><CheckCircle className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" /> QR e-ticket issued instantly after payment</div>
-               <div className="flex items-start gap-2"><CheckCircle className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" /> Confirmation and tax invoice sent by email</div>
-               <div className="flex items-start gap-2"><CheckCircle className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" /> Booking fee shown before you pay</div>
-               <div className="flex items-start gap-2"><CheckCircle className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" /> Entry rules are set by the venue and organiser</div>
-            </div>
-          </div>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-sm text-muted list-disc pl-5 marker:text-slate-300">
+               <li>QR e-ticket issued instantly after payment</li>
+               <li>Confirmation and tax invoice sent by email</li>
+               <li>Booking fee shown before you pay</li>
+               <li>Entry rules are set by the venue and organiser</li>
+            </ul>
+                    </div>
 
           {/* Venue Address */}
           <div className="border border-slate-200 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -665,7 +659,7 @@ export default function EventDetailsPage({ params }: { params: Promise<{ slug: s
                <p className="text-sm text-slate-500">{[event.venue?.address, event.venue?.city, event.venue?.state].filter(Boolean).join(', ')}</p>
              </div>
              <a href={`https://maps.google.com/?q=${event.venue?.name},${event.venue?.city}`} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center gap-1.5 px-4 border border-slate-200 rounded-full text-sm font-semibold text-ink hover:border-slate-400 transition-colors shrink-0">
-                Open in Maps <ChevronRight className="w-3 h-3" />
+                Open in Maps
              </a>
           </div>
 
