@@ -255,11 +255,11 @@ export async function startWorker() {
       pollingIntervalSeconds: 2,
       getEntityId: (d) => d?.eventId,
       handler: async (job) => {
-        const { eventId, cancelReason, adminUserId } = job?.data || {};
+        const { eventId, cancelReason, adminUserId, fullRefund = true } = job?.data || {};
         if (!eventId || typeof eventId !== "string") {
           throw new NonRetryableJobError("Missing eventId in event.refund.batch job.", "INVALID_JOB_PAYLOAD");
         }
-        return executeEventRefundBatchForEvent(eventId, cancelReason, adminUserId);
+        return executeEventRefundBatchForEvent(eventId, cancelReason, adminUserId, { fullRefund: fullRefund !== false });
       }
     });
 

@@ -195,11 +195,13 @@ export async function getUserOrders(userId, query) {
           slug: true,
           startsAt: true,
           posterPath: true,
+          status: true,
           venue: {
             select: { name: true, city: true }
           }
         }
       },
+      refund: { select: { status: true, amountCents: true, updatedAt: true } },
       items: {
         include: {
           ticketType: { select: { name: true } }
@@ -236,6 +238,7 @@ export async function getUserTickets(userId, query) {
               startsAt: true,
               posterPath: true,
               category: true,
+              status: true,
               venue: {
                 select: { name: true, city: true, timezone: true }
               }

@@ -41,6 +41,16 @@ function EditEventForm() {
 
   const [ticketTypes, setTicketTypes] = useState<any[]>([]);
 
+  // Cancel event (refunds every paid order)
+  type CancelPreview = { paidOrders: number; tickets: number; refundTotalCents: number; currency: string };
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelPreview, setCancelPreview] = useState<CancelPreview | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelConfirmText, setCancelConfirmText] = useState("");
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState("");
+  const [cancelDone, setCancelDone] = useState<string>("");
+
   // Seat map
   const [seatingMode, setSeatingMode] = useState<SeatingMode>("GENERAL");
   const [seatSections, setSeatSections] = useState<SeatSection[]>([]);
@@ -187,6 +197,47 @@ function EditEventForm() {
     }
   };
 
+  const isCancelled = formData.status === "CANCELLED";
+  const formatAud = (cents: number) =>
+    `$${(cents / 100).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  const openCancel = async () => {
+    setCancelOpen(true);
+    setCancelError("");
+    setCancelPreview(null);
+    setCancelReason("");
+    setCancelConfirmText("");
+    try {
+      const res = await api.get(`/organiser/events/${eventId}/cancel-preview`);
+      setCancelPreview(res.data.data);
+    } catch (err: any) {
+      setCancelError(err.response?.data?.error?.message || err.response?.data?.message || "Could not load the refund summary.");
+    }
+  };
+
+  const confirmCancel = async () => {
+    setCancelling(true);
+    setCancelError("");
+    try {
+      const res = await api.post(`/organiser/events/${eventId}/cancel`, { reason: cancelReason.trim() });
+      const result = res.data.data;
+      const summary = result?.summary || {};
+      setFormData((prev) => ({ ...prev, status: "CANCELLED" }));
+      setCancelOpen(false);
+      setCancelDone(
+        result?.isBackground
+          ? `Event cancelled. Refunds for ${summary.totalPaidOrders} orders are being processed, and each buyer gets an email when theirs is sent.`
+          : summary.totalPaidOrders > 0
+            ? `Event cancelled. ${summary.refundedOrders} of ${summary.totalPaidOrders} orders refunded (${formatAud(summary.totalRefundedAmountCents || 0)}).${summary.failedOrders > 0 ? ` ${summary.failedOrders} could not be refunded yet and will be retried automatically.` : ""}`
+            : "Event cancelled. There were no paid orders to refund."
+      );
+    } catch (err: any) {
+      setCancelError(err.response?.data?.error?.message || err.response?.data?.message || "Could not cancel the event. Please try again.");
+    } finally {
+      setCancelling(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
@@ -273,7 +324,23 @@ function EditEventForm() {
         </div>
       )}
 
+      {cancelDone && (
+        <div className="mb-6 p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-700">
+          {cancelDone}
+        </div>
+      )}
+
+      {isCancelled && (
+        <div className="mb-8 p-4 rounded-xl bg-red-50 border border-red-200 text-sm">
+          <p className="font-semibold text-red-800">This event has been cancelled</p>
+          <p className="text-red-700 mt-0.5">
+            It is hidden from sale and can no longer be edited. Paid orders are refunded in full, and buyers are emailed.
+          </p>
+        </div>
+      )}
+
       <form onSubmit={handleSubmit} className="space-y-8">
+        <fieldset disabled={isCancelled} className="space-y-8 disabled:opacity-60">
         {/* Basic Details Card */}
         <div className="rounded-xl bg-white p-8 shadow-xs border border-slate-200/80">
           <h2 className="text-base font-semibold text-slate-900 mb-6 border-b border-slate-100 pb-3">Basic Details</h2>
@@ -340,8 +407,11 @@ function EditEventForm() {
                   <option value="PUBLISHED">Published</option>
                   <option value="DRAFT">Draft</option>
                   <option value="POSTPONED">Postponed</option>
-                  <option value="CANCELLED">Cancelled</option>
+                  {isCancelled && <option value="CANCELLED">Cancelled</option>}
                 </select>
+                {!isCancelled && (
+                  <p className="mt-1.5 text-xs text-slate-500">To cancel this event and refund buyers, use Cancel event at the bottom of this page.</p>
+                )}
               </div>
             </div>
 
@@ -476,16 +546,19 @@ function EditEventForm() {
         </div>
         )}
 
+        </fieldset>
+
         {/* Submit Button */}
+        {!isCancelled && (
         <div className="flex justify-end gap-3">
-          <button 
+          <button
             type="button"
             onClick={() => router.back()}
             className="rounded-xl border border-slate-200 bg-white px-6 py-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
           >
-            Cancel
+            Discard changes
           </button>
-          <button 
+          <button
             type="submit" 
             disabled={isSaving}
             className="flex items-center gap-2 rounded-xl bg-amber-400 hover:bg-amber-500 px-8 py-3.5 text-sm font-semibold text-slate-950 transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
@@ -493,7 +566,108 @@ function EditEventForm() {
             {isSaving ? "Saving..." : <><Save className="w-4 h-4 stroke-[2.5]" /> Save Changes</>}
           </button>
         </div>
+        )}
       </form>
+
+      {/* Cancel event */}
+      {!isCancelled && (
+        <section className="mt-12 rounded-xl border border-red-200 bg-white p-6 sm:p-8">
+          <h2 className="text-base font-semibold text-slate-900">Cancel event</h2>
+          <p className="mt-1 text-sm text-slate-600 max-w-2xl">
+            Stops all sales, refunds every paid order in full (booking fee included) to the buyer&apos;s original
+            payment method, and emails each buyer. Tickets stop working at the gate. This cannot be undone.
+          </p>
+          <button
+            type="button"
+            onClick={openCancel}
+            className="mt-5 rounded-xl border border-red-300 bg-white px-5 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-50 transition-colors"
+          >
+            Cancel event
+          </button>
+        </section>
+      )}
+
+      {cancelOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-labelledby="cancel-title">
+          <div className="w-full max-w-lg rounded-2xl bg-white shadow-xl border border-slate-200">
+            <div className="px-6 pt-6">
+              <h3 id="cancel-title" className="text-lg font-semibold text-slate-900">Cancel {formData.title || "this event"}?</h3>
+              <p className="mt-1 text-sm text-slate-600">This cannot be undone.</p>
+            </div>
+
+            <div className="px-6 py-5 space-y-5">
+              {cancelPreview ? (
+                <dl className="grid grid-cols-3 rounded-xl border border-slate-200 divide-x divide-slate-200 text-center">
+                  <div className="py-3">
+                    <dt className="text-xs text-slate-500">Paid orders</dt>
+                    <dd className="mt-0.5 text-base font-semibold text-slate-900 tabular-nums">{cancelPreview.paidOrders}</dd>
+                  </div>
+                  <div className="py-3">
+                    <dt className="text-xs text-slate-500">Tickets</dt>
+                    <dd className="mt-0.5 text-base font-semibold text-slate-900 tabular-nums">{cancelPreview.tickets}</dd>
+                  </div>
+                  <div className="py-3">
+                    <dt className="text-xs text-slate-500">To refund</dt>
+                    <dd className="mt-0.5 text-base font-semibold text-slate-900 tabular-nums">{formatAud(cancelPreview.refundTotalCents)}</dd>
+                  </div>
+                </dl>
+              ) : !cancelError ? (
+                <div className="h-[66px] rounded-xl bg-slate-100 animate-pulse" />
+              ) : null}
+
+              <div>
+                <label htmlFor="cancel-reason" className="block text-sm font-semibold text-slate-700 mb-1.5">Reason for buyers</label>
+                <textarea
+                  id="cancel-reason"
+                  rows={3}
+                  maxLength={255}
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder="e.g. The artist is unwell and the show cannot go ahead."
+                  className="w-full rounded-xl border border-slate-200 bg-white py-2.5 px-3.5 text-sm text-slate-900 outline-none focus:border-slate-400"
+                />
+                <p className="mt-1 text-xs text-slate-500">This is included in the refund email sent to every buyer.</p>
+              </div>
+
+              <div>
+                <label htmlFor="cancel-confirm" className="block text-sm font-semibold text-slate-700 mb-1.5">
+                  Type <span className="font-mono">CANCEL</span> to confirm
+                </label>
+                <input
+                  id="cancel-confirm"
+                  value={cancelConfirmText}
+                  onChange={(e) => setCancelConfirmText(e.target.value)}
+                  autoComplete="off"
+                  className="w-full rounded-xl border border-slate-200 bg-white py-2.5 px-3.5 text-sm text-slate-900 outline-none focus:border-slate-400"
+                />
+              </div>
+
+              {cancelError && (
+                <p className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-sm text-red-700">{cancelError}</p>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2.5 px-6 py-4 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setCancelOpen(false)}
+                disabled={cancelling}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Keep event
+              </button>
+              <button
+                type="button"
+                onClick={confirmCancel}
+                disabled={cancelling || cancelReason.trim().length < 10 || cancelConfirmText.trim() !== "CANCEL"}
+                className="rounded-xl bg-red-600 hover:bg-red-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {cancelling ? "Cancelling and refunding..." : "Cancel event and refund"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

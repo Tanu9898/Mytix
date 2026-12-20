@@ -212,6 +212,10 @@ export async function updateEvent(userId, eventId, data) {
     throw new AppError("NOT_FOUND", 404, "Event not found or you do not have permission.");
   }
 
+  if (existingEvent.status === "CANCELLED") {
+    throw new AppError("CONFLICT", 409, "This event has been cancelled and can no longer be edited.");
+  }
+
   const updateData = {};
   if (data.title !== undefined) {
     updateData.title = data.title;
@@ -1087,5 +1091,36 @@ export async function getOrganiserStats(userId) {
     totalTicketsSold: ticketsCount || 0,
     paidOrdersCount: salesAgg._count.id || 0,
     activeEventsCount: activeEventsCount || 0
+  };
+}
+
+/** Paid orders on an event, booked seats/tickets and the money a cancellation would send back. */
+export async function getCancellationPreview(eventId) {
+  const event = await prisma.event.findUnique({
+    where: { id: eventId },
+    select: { id: true, title: true, status: true, startsAt: true }
+  });
+  if (!event) throw new AppError("NOT_FOUND", 404, "Event not found.");
+
+  const [orders, tickets] = await Promise.all([
+    prisma.order.aggregate({
+      where: { eventId, status: "PAID" },
+      _count: { _all: true },
+      _sum: { totalCents: true }
+    }),
+    prisma.ticket.count({
+      where: { order: { eventId, status: "PAID" }, status: { not: "CANCELLED" } }
+    })
+  ]);
+
+  return {
+    eventId: event.id,
+    eventTitle: event.title,
+    status: event.status,
+    startsAt: event.startsAt,
+    paidOrders: orders._count._all,
+    tickets,
+    refundTotalCents: orders._sum.totalCents || 0,
+    currency: "AUD"
   };
 }

@@ -152,6 +152,9 @@ export default function OrdersPage() {
                       ? 'bg-slate-100 text-slate-700 border border-slate-200'
                       : 'bg-red-50 text-red-700 border border-red-200';
               const itemsList = order.items || order.order_items || [];
+              const isEventCancelled = event.status === 'CANCELLED';
+              const refund = order.refund;
+              const refundAud = ((refund?.amountCents ?? order.totalCents ?? 0) / 100).toFixed(2);
 
               return (
                 <div
@@ -192,14 +195,27 @@ export default function OrdersPage() {
                       </div>
                     </div>
 
-                    <Link
+                    {!isEventCancelled && <Link
                       href="/tickets"
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold text-xs transition-all shadow-xs cursor-pointer shrink-0"
                     >
                       View QR Passes
                       <ArrowRight className="w-3.5 h-3.5" />
-                    </Link>
+                    </Link>}
                   </div>
+
+                  {isEventCancelled && (
+                    <div className="mb-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm">
+                      <p className="font-semibold text-slate-900">This event has been cancelled</p>
+                      <p className="text-slate-600 mt-0.5">
+                        {status === 'REFUNDED' || refund?.status === 'SUCCEEDED'
+                          ? `A refund of $${refundAud} AUD has been sent to your original payment method. It usually shows on your statement within 5 to 10 business days.`
+                          : status === 'PAID'
+                            ? `Your refund of $${refundAud} AUD is being processed. You will get an email when it is sent.`
+                            : 'No payment was taken for this order.'}
+                      </p>
+                    </div>
+                  )}
 
                   {/* Expandable Tax Invoice Section */}
                   {isExpanded && (

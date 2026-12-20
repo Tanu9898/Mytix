@@ -413,7 +413,7 @@ export async function processSingleOrderRefund({
   }
 }
 
-export async function executeEventRefundBatch(eventId, cancelReason, adminUserId, orderIds, event) {
+export async function executeEventRefundBatch(eventId, cancelReason, adminUserId, orderIds, event, { fullRefund = true } = {}) {
   const paymentProvider = getPaymentProvider();
   let refundedCount = 0;
   let failedCount = 0;
@@ -427,7 +427,8 @@ export async function executeEventRefundBatch(eventId, cancelReason, adminUserId
         orderId,
         event,
         cancelReason,
-        paymentProvider
+        paymentProvider,
+        fullRefund
       });
 
       if (outcome.status === "SUCCEEDED") {
@@ -490,7 +491,7 @@ export async function executeEventRefundBatchForEvent(
   eventId,
   cancelReason,
   adminUserId,
-  { db = prisma, insertJobsFn = pgboss.insert } = {}
+  { db = prisma, insertJobsFn = pgboss.insert, fullRefund = true } = {}
 ) {
   const event = await db.event.findUnique({
     where: { id: eventId },
@@ -524,7 +525,7 @@ export async function executeEventRefundBatchForEvent(
         eventId: event.id,
         cancelReason,
         adminUserId: adminUserId || null,
-        fullRefund: false
+        fullRefund
       },
       singletonKey: order.id
     }));
@@ -601,7 +602,11 @@ export async function processOrderRefundJob(
   return outcome;
 }
 
-export async function cancelEventAndRefundOrders(eventId, reason, adminUserId) {
+/**
+ * Cancels an event and refunds every paid order. Used by both the admin and the event's own organiser.
+ * Because the show is not going ahead, buyers get everything back, booking fee included (fullRefund).
+ */
+export async function cancelEventAndRefundOrders(eventId, reason, adminUserId, { fullRefund = true } = {}) {
   const event = await prisma.event.findUnique({
     where: { id: eventId },
     include: {
@@ -615,7 +620,7 @@ export async function cancelEventAndRefundOrders(eventId, reason, adminUserId) {
     throw new AppError("NOT_FOUND", 404, "Event not found.");
   }
 
-  const cancelReason = reason || "Event cancelled by platform administrator";
+  const cancelReason = reason || "This event has been cancelled.";
 
   if (event.status === "CANCELLED") {
     const remainingPaidCount = await prisma.order.count({
@@ -657,7 +662,7 @@ export async function cancelEventAndRefundOrders(eventId, reason, adminUserId) {
         aggregateType: "Event",
         aggregateId: eventId,
         queueName: "event.refund.batch",
-        payload: { eventId, cancelReason, adminUserId },
+        payload: { eventId, cancelReason, adminUserId, fullRefund },
         jobOptions: { singletonKey: eventId, retryLimit: 3, retryDelay: 30 }
       });
 
@@ -719,7 +724,7 @@ export async function cancelEventAndRefundOrders(eventId, reason, adminUserId) {
     };
   }
 
-  const batchResult = await executeEventRefundBatch(eventId, cancelReason, adminUserId, orderIds, event);
+  const batchResult = await executeEventRefundBatch(eventId, cancelReason, adminUserId, orderIds, event, { fullRefund });
 
   return {
     eventId: event.id,
@@ -759,8 +764,10 @@ export async function resumeInterruptedEventRefunds({ db = prisma, sendJobFn = p
           "event.refund.batch",
           {
             eventId: evt.id,
-            cancelReason: "Automated recovery for interrupted event cancellation",
-            adminUserId: null
+            // Customer-facing (goes in the refund email): keep it plain.
+            cancelReason: "This event has been cancelled.",
+            adminUserId: null,
+            fullRefund: true
           },
           { singletonKey: evt.id, retryLimit: 3, retryDelay: 30 }
         );

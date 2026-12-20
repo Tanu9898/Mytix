@@ -8,7 +8,8 @@ import {
   createEventSchema,
   updateEventSchema,
   listOrganiserEventsQuerySchema,
-  issueComplimentaryTicketsSchema
+  issueComplimentaryTicketsSchema,
+  cancelEventSchema
 } from "./organiser.schema.js";
 
 const router = Router();
@@ -22,6 +23,8 @@ router.patch("/events/:id", authorize("ORGANISER", "ADMIN"), checkEventOwnership
 router.get("/events", authorize("ORGANISER", "ADMIN"), validate(listOrganiserEventsQuerySchema), organiserController.getEvents);
 router.get("/events/:id", authorize("ORGANISER", "ADMIN"), checkEventOwnership, organiserController.getEvent);
 router.delete("/events/:id", authorize("ORGANISER", "ADMIN"), checkEventOwnership, organiserController.deleteEvent);
+router.get("/events/:id/cancel-preview", authorize("ORGANISER", "ADMIN"), checkEventOwnership, organiserController.getCancellationPreview);
+router.post("/events/:id/cancel", authorize("ORGANISER", "ADMIN"), checkEventOwnership, validate(cancelEventSchema), organiserController.cancelEvent);
 router.get("/events/:id/sales", authorize("ORGANISER", "ADMIN"), checkEventOwnership, organiserController.getSalesStats);
 router.get("/events/:id/attendees/export", authorize("ORGANISER", "ADMIN"), checkEventOwnership, organiserController.exportAttendees);
 router.post("/events/:id/complimentary-tickets", authorize("ORGANISER", "ADMIN"), checkEventOwnership, validate(issueComplimentaryTicketsSchema), organiserController.issueComplimentary);

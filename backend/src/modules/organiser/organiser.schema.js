@@ -50,7 +50,10 @@ export const updateEventSchema = {
     seatingType: z.enum(["GENERAL", "RESERVED"]).optional(),
     seatingConfig: z.any().optional(),
     posterPath: z.string().max(512).optional(),
-    status: z.string().optional(),
+    // CANCELLED is not allowed here: cancelling must go through POST /events/:id/cancel so buyers are refunded.
+    status: z.enum(["DRAFT", "SUBMITTED", "PUBLISHED", "POSTPONED", "COMPLETED"], {
+      errorMap: () => ({ message: "Use the Cancel event option to cancel an event." })
+    }).optional(),
     startsAt: z.string().datetime().optional(),
     doorsOpenAt: z.string().datetime().optional(),
     ticketTypes: z.array(z.object({
@@ -80,5 +83,14 @@ export const issueComplimentaryTicketsSchema = {
     attendeeEmail: z.string().email("Valid attendee email is required."),
     quantity: z.number().int().min(1).max(50).default(1),
     notes: z.string().max(255).optional()
+  })
+};
+
+export const cancelEventSchema = {
+  params: z.object({
+    id: z.string().uuid("Invalid event ID format.")
+  }),
+  body: z.object({
+    reason: z.string().trim().min(10, "Tell your customers why the event is cancelled (at least 10 characters).").max(255)
   })
 };

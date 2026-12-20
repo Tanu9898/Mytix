@@ -32,6 +32,7 @@ type Ticket = {
       startsAt?: string;
       posterPath?: string | null;
       category?: string | null;
+      status?: string;
       venue?: { name?: string; city?: string };
     };
   };
@@ -42,6 +43,7 @@ const STATUS_STYLE: Record<string, { label: string; cls: string; dot: string }> 
   USED: { label: 'Used', cls: 'bg-surface-2 text-muted border-line', dot: 'bg-faint' },
   CANCELLED: { label: 'Cancelled', cls: 'bg-danger-light text-danger border-danger/20', dot: 'bg-danger' },
   REFUNDED: { label: 'Refunded', cls: 'bg-warning-light text-warning border-warning/20', dot: 'bg-warning' },
+  EVENT_CANCELLED: { label: 'Event cancelled', cls: 'bg-danger-light text-danger border-danger/20', dot: 'bg-danger' },
 };
 
 function StatusBadge({ status }: { status: TicketStatus }) {
@@ -237,7 +239,7 @@ export default function MyTicketsPage() {
               const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([venue.name, venue.city, 'Australia'].filter(Boolean).join(', '))}`;
               const seats = seatText(ticket);
               const shortId = ticket.id.split('-')[0].toUpperCase();
-              const usable = ticket.status === 'VALID';
+              const usable = ticket.status === 'VALID' && event.status !== 'CANCELLED';
 
               return (
                 <article
@@ -251,7 +253,7 @@ export default function MyTicketsPage() {
                         <SafeImage src={extra.posterPath} alt="" fill sizes="112px" className="object-cover" />
                       </div>
                       <div className="min-w-0">
-                        <StatusBadge status={ticket.status} />
+                        <StatusBadge status={event.status === 'CANCELLED' ? 'EVENT_CANCELLED' : ticket.status} />
                         <h2 className="mt-2.5 text-xl font-bold leading-tight text-ink sm:text-2xl">{event.title || 'Event'}</h2>
                         <p className="mt-1 truncate text-sm text-muted">
                           {[extra.category, venue.city].filter(Boolean).join(' • ') || 'Live event'}

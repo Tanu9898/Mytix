@@ -1,5 +1,8 @@
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import * as organiserService from "./organiser.service.js";
+import { cancelEventAndRefundOrders } from "../admin/refund.service.js";
+import { prisma } from "../../lib/prisma.js";
+import { AppError } from "../../utils/errors.js";
 
 export const apply = asyncHandler(async (req, res) => {
   const organiser = await organiserService.applyForOrganiser(req.user.id, req.body);
@@ -119,4 +122,30 @@ export const getStats = asyncHandler(async (req, res) => {
     success: true,
     data: result
   });
+});
+
+export const getCancellationPreview = asyncHandler(async (req, res) => {
+  const preview = await organiserService.getCancellationPreview(req.params.id);
+  res.json({ data: preview });
+});
+
+/** Organiser (or admin) cancels the event; every paid order is refunded in full and buyers are emailed. */
+export const cancelEvent = asyncHandler(async (req, res) => {
+  const event = await prisma.event.findUnique({
+    where: { id: req.params.id },
+    select: { status: true, startsAt: true }
+  });
+  if (!event) throw new AppError("NOT_FOUND", 404, "Event not found.");
+  if (req.user.role !== "ADMIN" && req.organiser?.status !== "APPROVED") {
+    throw new AppError("FORBIDDEN", 403, "Approved organiser account is required to cancel events.");
+  }
+
+  // Once a show has happened, only Mytix support can refund it.
+  const SHOW_OVER_MS = 12 * 60 * 60 * 1000;
+  if (req.user.role !== "ADMIN" && new Date(event.startsAt).getTime() + SHOW_OVER_MS < Date.now()) {
+    throw new AppError("CONFLICT", 409, "This event has already taken place. Contact Mytix support for refunds.");
+  }
+
+  const result = await cancelEventAndRefundOrders(req.params.id, req.body.reason, req.user.id, { fullRefund: true });
+  res.status(result.isBackground ? 202 : 200).json({ data: result });
 });
