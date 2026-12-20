@@ -56,6 +56,31 @@ export async function rotateRefreshToken(rawToken, isMobile = false) {
     throw new AppError("LOGIN_REQUIRED", 401, "Invalid refresh token.");
   }
 
+  // Grace window: two tabs (or two requests) often refresh at the same moment with the same cookie.
+  // The first one rotates the token; the second arrives seconds later with the now-revoked one.
+  // That is not theft, so instead of killing the whole session we issue another token in the family.
+  // Only applies when the token was rotated (a live successor exists), never after logout.
+  const REUSE_GRACE_MS = 60 * 1000;
+  if (storedToken.revokedAt && Date.now() - storedToken.revokedAt.getTime() < REUSE_GRACE_MS) {
+    const liveSuccessor = await prisma.refreshToken.findFirst({
+      where: {
+        familyId: storedToken.familyId,
+        revokedAt: null,
+        createdAt: { gte: storedToken.createdAt },
+        expiresAt: { gt: new Date() }
+      },
+      select: { id: true }
+    });
+    if (liveSuccessor) {
+      const { rawToken: graceRefreshToken } = await createRefreshToken(storedToken.userId, storedToken.familyId);
+      return {
+        accessToken: generateAccessToken(storedToken.user, { isMobile }),
+        refreshToken: graceRefreshToken,
+        user: storedToken.user
+      };
+    }
+  }
+
   // Token reuse detection: if revoked token is re-presented, revoke entire family
   if (storedToken.revokedAt) {
     await prisma.refreshToken.updateMany({
