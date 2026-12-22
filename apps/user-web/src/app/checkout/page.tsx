@@ -24,6 +24,7 @@ import { getStripe, STRIPE_PUBLISHABLE_KEY } from '@/lib/stripe';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Button, cx, Spinner } from '@/components/ui/primitives';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { LeaveGuard } from './LeaveGuard';
 
 type HoldItem = {
   ticketTypeId: string;
@@ -196,7 +197,7 @@ function PaymentForm({
 
       <p className="mt-3 text-center text-xs leading-relaxed text-faint">
         By paying, you agree to our{' '}
-        <Link href="/terms" className="font-semibold text-muted underline underline-offset-2 hover:text-ink">
+        <Link href="/terms" target="_blank" className="font-semibold text-muted underline underline-offset-2 hover:text-ink">
           Terms &amp; Conditions
         </Link>
         .
@@ -440,6 +441,7 @@ function CheckoutContent() {
 
   return (
     <div className="min-h-screen bg-surface pb-16">
+      {holdId && <LeaveGuard holdId={holdId} expiresAt={hold.expiresAt} confirmingRef={confirmingRef} />}
       {/* Header */}
       <div className="border-b border-line bg-white">
         <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-5 sm:flex-row sm:items-center sm:justify-between">

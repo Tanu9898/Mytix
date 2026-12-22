@@ -15,7 +15,8 @@
       },
       "env": {
         "EXPO_PUBLIC_BACKEND_URL": "https://mytix.onrender.com",
-        "EXPO_PUBLIC_API_URL": "https://mytix.onrender.com/api/v1"
+        "EXPO_PUBLIC_API_URL": "https://mytix.onrender.com/api/v1",
+        "EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY": "pk_live_51UatIzRxVyAe7yF0bG0FmC4UPgVNu2pHdWGPxnsFN4EhwzL1P0ZTtQvfV1Pvhu4tOUa0aS41S8YqCf2xuPUIoRJP00WTj3UUks"
       }
     },
     "production": {
@@ -26,7 +27,8 @@
       },
       "env": {
         "EXPO_PUBLIC_BACKEND_URL": "https://mytix.onrender.com",
-        "EXPO_PUBLIC_API_URL": "https://mytix.onrender.com/api/v1"
+        "EXPO_PUBLIC_API_URL": "https://mytix.onrender.com/api/v1",
+        "EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY": "pk_live_51UatIzRxVyAe7yF0bG0FmC4UPgVNu2pHdWGPxnsFN4EhwzL1P0ZTtQvfV1Pvhu4tOUa0aS41S8YqCf2xuPUIoRJP00WTj3UUks"
       }
     }
   },

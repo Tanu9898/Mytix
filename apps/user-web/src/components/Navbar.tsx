@@ -83,7 +83,12 @@ export default function Navbar() {
     fetchHolds();
     // Poll every 30 seconds to keep cart up to date
     const interval = setInterval(fetchHolds, 30000);
-    return () => clearInterval(interval);
+    // Checkout fires this after releasing a hold, so the cart icon clears at once
+    window.addEventListener('mytix:holds-changed', fetchHolds);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('mytix:holds-changed', fetchHolds);
+    };
   }, [user]);
 
   const userMenuRef = useRef<HTMLDivElement>(null);
