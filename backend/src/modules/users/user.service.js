@@ -334,6 +334,11 @@ export async function deleteUserAccount(userId) {
     await tx.follow.deleteMany({
       where: { userId }
     });
+
+    // Otherwise signing in with Google again would reopen the deleted account
+    await tx.authProvider.deleteMany({
+      where: { userId }
+    });
   });
 
   return { message: "Account and personal data have been anonymized." };

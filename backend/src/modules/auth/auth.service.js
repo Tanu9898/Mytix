@@ -136,8 +136,12 @@ export async function loginStaff({ staffId, password, isMobile = true }) {
   };
 }
 
-export async function loginWithGoogle({ idToken, isMobile = false }) {
-  const { user, isNewUser } = await authenticateWithGoogle(idToken);
+export async function loginWithGoogle({ idToken, password, isMobile = false }) {
+  const { user, isNewUser } = await authenticateWithGoogle(idToken, password);
+
+  if (user.role === "ORGANISER" && user.organiser?.status === "SUSPENDED") {
+    throw new AppError("ACCOUNT_SUSPENDED", 403, "Your organiser account is currently suspended. Please contact platform administration.");
+  }
 
   const accessToken = generateAccessToken(user, { isMobile });
   const { rawToken: refreshToken } = await createRefreshToken(user.id);

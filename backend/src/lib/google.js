@@ -1,23 +1,36 @@
 import { OAuth2Client } from "google-auth-library";
+import { env } from "../config/env.js";
+import { AppError } from "../utils/errors.js";
+import { logger } from "./logger.js";
 
-const clientId = process.env.GOOGLE_CLIENT_ID;
+const clientId = env.GOOGLE_CLIENT_ID?.trim();
 export const googleClient = new OAuth2Client(clientId);
 
 export async function verifyGoogleToken(idToken) {
-  const ticket = await googleClient.verifyIdToken({
-    idToken,
-    audience: clientId
-  });
+  // Without an audience the library skips the audience check and would accept
+  // tokens issued to any other app, so refuse instead of verifying.
+  if (!clientId) {
+    throw new AppError("GOOGLE_LOGIN_UNAVAILABLE", 503, "Google sign-in is not available right now.");
+  }
 
-  const payload = ticket.getPayload();
-  if (!payload || !payload.email_verified) {
+  let payload;
+  try {
+    const ticket = await googleClient.verifyIdToken({ idToken, audience: clientId });
+    payload = ticket.getPayload();
+  } catch (err) {
+    logger.warn("Google token verification failed", { error: err.message });
     return null;
   }
 
+  if (!payload || !payload.email || !payload.email_verified) {
+    return null;
+  }
+
+  const email = payload.email.toLowerCase();
   return {
     sub: payload.sub,
-    email: payload.email,
-    name: payload.name || payload.email.split("@")[0],
+    email,
+    name: payload.name || email.split("@")[0],
     picture: payload.picture
   };
 }

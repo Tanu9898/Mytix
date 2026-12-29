@@ -31,7 +31,9 @@ export const loginSchema = {
 
 export const googleAuthSchema = {
   body: z.object({
-    idToken: z.string().min(10, "Google ID token is required.")
+    idToken: z.string().min(10, "Google ID token is required."),
+    // Only sent when connecting Google to an existing password account
+    password: z.string().min(1).max(128).optional()
   })
 };
 
